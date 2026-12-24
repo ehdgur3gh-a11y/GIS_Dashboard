@@ -34,8 +34,7 @@ window.COURSE = {
     watershed: { name: '백련저수지 자료', desc: '12회차 · 5 m DEM, 유역 경계, 토지이용', path: 'data/watershed.zip', size: '1.3MB', src: '수업용 자료' },
     hampyeong: { name: '함평군 경계·용도 자료', desc: '13·14회차 · 시군구·읍면동·리 경계, 농업진흥지역, 광산', path: 'data/hampyeong.zip', size: '10.1MB', src: '브이월드(국토교통부) 자료를 함평군 주변만 추출' },
     cadastral: { name: '나산면 연속지적도', desc: '14회차 · 필지 28,836개와 법정동코드 표', path: 'data/hampyeong_cadastral.zip', size: '4.3MB', src: '브이월드 연속지적도(2026-05)·행정표준코드에서 추출 · 법적 효력 없음' },
-    /* 농어촌공사 시설물: 공개 배포 승인을 받으면 zip을 data/ 폴더에 넣고 path: 'data/facilities.zip' 을 추가하세요 */
-    facilities: { name: '농촌용수 시설물', desc: '13·14회차 · 양수장, 용수로, 저수지, 신규시설, SVG 기호', size: '2.9MB', src: '한국농어촌공사 자료' },
+    facilities: { name: '농촌용수 시설물', desc: '13·14회차 · 양수장, 용수로, 저수지, 신규시설, SVG 기호', size: '2.9MB', path: 'data/facilities.zip', src: '한국농어촌공사 자료를 함평군 주변만 추출 · 수업용' },
     form1: { kind: 'form', name: '라벨·범주화 보고서', desc: '4·5회차 과제', path: 'data/forms/report_1_label_class.hwpx', save: '보고서_라벨과 범주화.hwpx', size: '한글', src: '' },
     form2: { kind: 'form', name: '범주화·맵 조판 보고서', desc: '5·6회차 과제', path: 'data/forms/report_2_layout.hwpx', save: '보고서_맵 조판.hwpx', size: '한글', src: '' },
     form3: { kind: 'form', name: '조판·벡터 만들기 보고서', desc: '6·7회차 과제', path: 'data/forms/report_3_digitizing.hwpx', save: '보고서_벡터 만들기.hwpx', size: '한글', src: '' },

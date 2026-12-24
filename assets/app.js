@@ -450,7 +450,12 @@
     var h = location.hash.match(/^#s(\d+)/);
     if (h) cur = Math.min(total, +h[1]) - 1;
     if (params.get('mode') === 'present') setPresent(true);
-    else if (h) setTimeout(function () { wraps[cur].scrollIntoView({ block: 'start' }); }, 50);
+    else if (h) {
+      // 그림·지도가 늦게 뜨면 위치가 밀리므로 몇 번 다시 맞춤 (사용자가 움직이면 중단)
+      var target = wraps[cur], moved = false;
+      ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (t) { window.addEventListener(t, function () { moved = true; }, { once: true, passive: true }); });
+      [50, 400, 900, 1600, 2600].forEach(function (t) { setTimeout(function () { if (!moved && !document.body.classList.contains('present')) target.scrollIntoView({ block: 'start', behavior: 'instant' }); }, t); });
+    }
   }
 
   function guideLabel(on) { return '👆<span class="t"> 클릭 안내</span> ' + (on ? 'ON' : 'OFF'); }
