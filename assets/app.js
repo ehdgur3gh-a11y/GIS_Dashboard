@@ -370,6 +370,14 @@
       if (document.body.classList.contains('present')) window.scrollTo(0, 0);
       try { history.replaceState(null, '', location.pathname + location.search + '#s' + (cur + 1)); } catch (e) { }
     }
+    // 읽기 모드에서 보고 있는 슬라이드: 화면 위쪽 40% 지점에 걸친 것 (휴대폰에서는 슬라이드가 화면보다 길 수 있음)
+    function inView() {
+      if (window.innerHeight + window.pageYOffset >= document.documentElement.scrollHeight - 2) return total - 1;
+      var y0 = top.getBoundingClientRect().bottom, y = y0 + (window.innerHeight - y0) * .4;
+      var i = wraps.findIndex(function (w) { return w.getBoundingClientRect().bottom > y; });
+      return i < 0 ? total - 1 : i;
+    }
+    function togglePresent() { var on = !document.body.classList.contains('present'); if (on) cur = inView(); setPresent(on); }
     function setPresent(on) {
       document.body.classList.toggle('present', on);
       if (on) go(cur);
@@ -385,7 +393,7 @@
     }
     pctl.querySelector('[data-act=guide]').classList.toggle('on', guideOn);
     top.querySelector('[data-act=guide]').addEventListener('click', toggleGuide);
-    top.querySelector('[data-act=present]').addEventListener('click', function () { setPresent(true); });
+    top.querySelector('[data-act=present]').addEventListener('click', togglePresent);
     pctl.addEventListener('click', function (e) {
       var a = e.target.closest('[data-act]'); if (!a) return;
       var act = a.dataset.act;
@@ -406,7 +414,7 @@
       if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
       var pres = document.body.classList.contains('present');
       if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ') toggleGuide();
-      else if (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ') setPresent(!pres);
+      else if (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ') togglePresent();
       else if (!pres) return;
       else if (e.key === 'ArrowRight' || e.key === 'PageDown') { go(cur + 1); e.preventDefault(); }
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { go(cur - 1); e.preventDefault(); }
@@ -436,14 +444,6 @@
     }
     document.addEventListener('mousemove', wake);
     wake();
-    // 읽기 모드에서 현재 보이는 슬라이드 추적
-    if ('IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function (ents) {
-        if (document.body.classList.contains('present')) return;
-        ents.forEach(function (en) { if (en.isIntersecting) cur = wraps.indexOf(en.target); });
-      }, { threshold: 0.55 });
-      wraps.forEach(function (w) { io.observe(w); });
-    }
     // 주소의 #s번호를 바꾸거나 링크로 들어와도 그 슬라이드로 이동
     window.addEventListener('hashchange', function () {
       var m = location.hash.match(/^#s(\d+)$/); if (!m) return;
@@ -451,7 +451,7 @@
     });
     // 시작 위치
     var h = location.hash.match(/^#s(\d+)/);
-    if (h) cur = Math.min(total, +h[1]) - 1;
+    if (h) cur = Math.max(1, Math.min(total, +h[1])) - 1;
     if (params.get('mode') === 'present') setPresent(true);
     else if (h) {
       // 그림·지도가 늦게 뜨면 위치가 밀리므로 몇 번 다시 맞춤 (사용자가 움직이면 중단)
@@ -594,7 +594,22 @@
     root.appendChild(el('footer', 'footer', COURSE.footer || ''));
   }
 
+  /* 맨 위로 단추: 휴대폰·세로 태블릿(860px 미만)에서 한 화면쯤 내려가면 나타남. 모양과 숨김 조건은 style.css의 .totop */
+  function addToTop() {
+    var b = el('button', 'totop', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5V5M5.5 11.5 12 5l6.5 6.5"/></svg>');
+    b.type = 'button'; b.title = '맨 위로'; b.setAttribute('aria-label', '맨 위로');
+    b.addEventListener('click', function () {
+      var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: still ? 'instant' : 'smooth' });
+    });
+    function check() { b.classList.toggle('show', window.pageYOffset > window.innerHeight * .8); }
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    document.body.appendChild(b); check();
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     if (document.body.dataset.page === 'index') renderIndex(); else renderLesson();
+    addToTop();
   });
 })();

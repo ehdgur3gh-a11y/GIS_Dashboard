@@ -552,6 +552,7 @@ body.present.idle { cursor: none; }
   .vs { grid-template-columns: 1fr; }
   .cards.c2 { grid-template-columns: 1fr; }
   .flow { flex-direction: column; }
+  .flow .box { flex: none; }   /* 세로로 쌓일 때 6em이 높이가 되지 않게 */
   .flow .arr { transform: rotate(90deg); }
   .w-steps.flow .st-track { display: grid; grid-template-columns: repeat(2, 1fr); }
   .st-arr { display: none; }
@@ -773,3 +774,20 @@ kbd { font: 700 .85em Consolas, monospace; background: #fff; border: 1px solid #
   .shots.n2.row2 { grid-template-columns: 1fr 1fr; align-items: start; }
   .col > .shots.n2.row2 .shot img, .col:has(> .shots):has(> :nth-child(2)) .shots.n2.row2 .shot img { max-height: 22em; }
 }
+
+/* ---------- 맨 위로 단추 (860px 미만) ---------- */
+.totop { display: none; }
+@media (max-width: 859px) {
+  .totop {
+    position: fixed; z-index: 40; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 2px solid #fff; border-radius: 50%;
+    background: var(--pc); color: #fff; box-shadow: 0 4px 14px rgba(20, 30, 60, .3);
+    opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility .2s;
+  }
+  .totop.show { opacity: 1; visibility: visible; transform: none; }
+  .totop:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  body.present .totop { display: none; }
+  /* 맨 아래까지 내렸을 때 단추가 마지막 내용을 가리지 않게 */
+  .deck, .footer { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .totop { transition: none; } }
