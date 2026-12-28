@@ -80,7 +80,7 @@ LESSONS.push(
       html: DO(['[데이터소스 관리자 › 탐색기]를 열어요.', '[SpatiaLite]를 오른쪽 클릭 → [새 연결]', '<code>landuse.sqlite</code>를 골라요.', '연결을 펼쳐 <b>landuse</b>를 두 번 클릭해요.']) + NOTE('💡 <b>탐색기</b>는 내 컴퓨터의 폴더와 데이터베이스를 한곳에서 찾는 창이에요. 자주 쓰는 폴더는 오른쪽 클릭으로 즐겨찾기에 넣어 두세요.', 'ok'),
       widget: SHOT('02-16', '탐색기에서 SpatiaLite 연결을 만들고 landuse를 추가한 모습') },
     { kicker: '3교시 · 핵심 원리', title: '레이어는 종이처럼 쌓여요', min: 22, layout: 'split-r',
-      html: LEAD('목록의 <b>위쪽 레이어가 지도에서도 위</b>에 그려져요.') + NOTE('🧭 기본 순서<br><b>점 → 선 → 면</b>, 넓은 면일수록 아래로!') + '<p>아래 순서를 QGIS에서도 끌어서 맞춘 뒤 저장하세요.</p><p class="formula">places › roads › rivers › buildings › water › protected_areas › landuse</p>',
+      html: LEAD('목록의 <b>위쪽 레이어가 지도에서도 위</b>에 그려져요.') + NOTE('🧭 기본 순서<br><b>점 → 선 → 면</b>, 넓은 면일수록 아래로!') + '<p><b>🗂️ 층층이 보기</b>를 누르면 레이어가 투명 필름처럼 벌어져요. <b>층 간격</b>을 줄여 다시 한 장으로 겹쳐 보세요.</p><p>아래 순서를 QGIS에서도 끌어서 맞춘 뒤 저장하세요.</p><p class="formula">places › roads › rivers › buildings › water › protected_areas › landuse</p>',
       widget: { type: 'layers', mode: 'order' } },
     { kicker: '3교시 · 실습 4', title: '지도 움직이기: 이동·확대·이전 보기', min: 15,
       html: TABLE(['하고 싶은 일', '방법', '단축키'], [['이동', '✋ 손 모양 도구로 끌기', '<kbd>스페이스</kbd>를 누른 채 마우스 움직이기'], ['확대 / 축소', '🔍 도구로 누르거나 사각형 그리기', '마우스 휠'], ['전체 보기', '전체 보기 아이콘', '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>'], ['이전 / 다음 보기', '화살표가 붙은 돋보기 아이콘', '']]) + NOTE('길을 잃었을 때는 <b>전체 보기</b>, 특정 레이어로 가려면 레이어 오른쪽 클릭 → <b>레이어로 확대/축소</b>'),

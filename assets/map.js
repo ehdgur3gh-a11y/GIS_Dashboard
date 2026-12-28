@@ -101,7 +101,7 @@
     draw: function () { var me = this; if (this.q || !this.ready || !this.w) return; this.q = true; requestAnimationFrame(function () { me.q = false; me.paint(); }); },
     paint: function () {
       var c = this.ctx; c.setTransform(this.d, 0, 0, this.d, 0, 0); c.clearRect(0, 0, this.w, this.h);
-      this.cv.style.touchAction = this.z > 1.01 || this.o.capture ? 'none' : 'pan-y';
+      this.cv.style.touchAction = this.z > 1.01 && !this.tilt || this.o.capture ? 'none' : 'pan-y';
       this.o.paint(c, this);
     },
     W: function () { var k = this.s * this.d; this.ctx.setTransform(k, 0, 0, k, (this.w / 2 - this.cx * this.s) * this.d, (this.h / 2 - this.cy * this.s) * this.d); },
@@ -210,10 +210,43 @@
     var CITY = [820, 440];
     function denom() { return 5 / v.s / 0.00026458; }
     var v = new View({
-      ratio: w.ratio || '4 / 3', maxZoom: 40, label: '스웰렌담 지역 지도', onzoom: info, paint: function (c) {
+      ratio: w.ratio || '4 / 3', maxZoom: 40, label: '스웰렌담 지역 지도', onzoom: info, drag: function (dx, dy, e) { if (!T.t) return false; T.yaw = clamp(T.yaw - dx * .006, -1.1, 1.1); if (e.pointerType !== 'touch') T.sq = clamp(T.sq + dy * .003, .25, .8); v.draw(); return true; },
+      paint: function (c) {
+        if (T.t) return stack(c);
         ord.slice().reverse().forEach(function (k) { if (vis[k]) layer[k](c); }); v.bar(5);
       }
     });
+    /* ----- 층층이 보기: 레이어마다 따로 그린 투명 필름을 기울여 쌓음 ----- */
+    var T = { t: 0, yaw: .5, sq: .42, gap: 1, z: {}, raf: 0, key: '', film: {} };
+    function films() { // 화면 범위가 바뀔 때만 다시 그림
+      var key = [v.s, v.cx, v.cy, v.w, v.h, v.d, st.rule].join(); if (key === T.key) return; T.key = key; var main = v.ctx;
+      good.forEach(function (k) {
+        var f = T.film[k] || (T.film[k] = document.createElement('canvas')); f.width = Math.round(v.w * v.d); f.height = Math.round(v.h * v.d); v.ctx = f.getContext('2d'); v.S(); layer[k]();
+      }); v.ctx = main;
+    }
+    function stack(c) {
+      films(); v.box.classList.toggle('zup', T.yaw > 0); // 확대 단추는 레이어 이름이 없는 쪽에
+      var w = v.w, h = v.h, t = T.t, a = T.yaw * t, sq = 1 + (T.sq - 1) * t, C = Math.cos(a), S = Math.sin(a), gap = T.gap * h * .098 * t;
+      var W0 = w * Math.abs(Math.cos(T.yaw)) + h * Math.abs(Math.sin(T.yaw)), H0 = (w * Math.abs(Math.sin(T.yaw)) + h * Math.abs(Math.cos(T.yaw))) * T.sq;
+      var K = clamp(Math.min((w - (w < 330 ? 104 : 122)) / W0, (h * .95 - 6 * T.gap * h * .098) / H0), .2, 1), k = 1 + (K - 1) * t, ox = w / 2 + (w < 330 ? 46 : 55) * t, oy = h / 2;
+      function px(x, y, z) { x -= w / 2; y -= h / 2; return [ox + (x * C - y * S) * k, oy + (x * S + y * C) * k * sq - (z - 3) * gap]; }
+      var tags = [], list = good.slice().sort(function (p, q) { return T.z[p] - T.z[q]; });
+      list.forEach(function (n) {
+        var z = T.z[n], q = [px(0, 0, z), px(w, 0, z), px(w, h, z), px(0, h, z)], d = v.d; v.S(); c.beginPath(); q.forEach(function (p, i) { if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }); c.closePath();
+        if (vis[n]) {
+          c.fillStyle = 'rgba(255,255,255,' + .34 * t * Math.min(1, T.gap * 2) + ')'; c.fill(); c.save(); c.clip(); var o = q[0]; c.setTransform(C * k * d, S * k * sq * d, -S * k * d, C * k * sq * d, o[0] * d, o[1] * d); c.drawImage(T.film[n], 0, 0, w, h); c.restore(); v.S();
+        } else c.setLineDash([4, 4]);
+        c.globalAlpha = t * (vis[n] ? 1 : .5); c.strokeStyle = L[n][2]; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+        tags.push([n, q.reduce(function (m, p) { return p[0] < m[0] ? p : m; }), z]);
+      });
+      if (t < 1 || T.gap < .55) return; // 레이어 이름
+      c.font = '700 ' + (w < 330 ? 10 : 11.5) + 'px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+      tags.forEach(function (g) { var x = 8, n = L[g[0]][0], m = c.measureText(n).width, y = g[1][1]; c.globalAlpha = vis[g[0]] ? 1 : .45; c.strokeStyle = L[g[0]][2]; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x + m + 5, y); c.lineTo(g[1][0], y); c.stroke(); c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText(n, x, y); c.fillStyle = '#1c2536'; c.fillText(n, x, y); c.globalAlpha = 1; });
+    }
+    function settle(end) { // 기울기(t)와 층 높이를 목표까지 움직이기
+      cancelAnimationFrame(T.raf); var t0 = null, a = T.t, z0 = {}, ms = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : a === end ? 500 : 1100; good.forEach(function (k) { z0[k] = T.z[k]; });
+      T.raf = requestAnimationFrame(function step(n) { if (t0 === null) t0 = n; var q = clamp((n - t0) / ms, 0, 1), e = q * q * (3 - 2 * q); T.t = a + (end - a) * e; ord.forEach(function (k, i) { var to = 6 - i; T.z[k] = z0[k] == null ? to : z0[k] + (to - z0[k]) * e; }); v.tilt = T.t > 0; v.draw(); if (q < 1) T.raf = requestAnimationFrame(step); });
+    }
     function info() { if (!v.ready) return; var d = denom(); if (mode === 'order') say('현재 축척 약 <b>1 : ' + num(Math.round(d / 100) * 100) + '</b>' + (st.rule && vis.buildings ? (d > 10000 ? ' — 1:10,000보다 작은 축척이라 <b>buildings는 숨겨졌어요</b>. ＋를 눌러 확대해 보세요.' : ' — 충분히 확대되어 <b>buildings가 보여요</b>.') : '')); }
     function say(h) { out.innerHTML = h; }
     function luColor(f) {
@@ -248,11 +281,16 @@
       var draw = function () {
         ul.innerHTML = ord.map(function (k, i) { return '<div class="lyr-r"><label><input type="checkbox" data-k="' + k + '"' + (vis[k] ? ' checked' : '') + '><i class="t' + '점선면'.indexOf(L[k][1]) + '" style="--c:' + L[k][2] + '"></i>' + L[k][0] + '</label><span><button type="button" data-u="' + i + '" aria-label="' + L[k][0] + ' 위로"' + (i ? '' : ' disabled') + '>▲</button><button type="button" data-d="' + i + '" aria-label="' + L[k][0] + ' 아래로"' + (i < 6 ? '' : ' disabled') + '>▼</button></span></div>'; }).join('');
       };
-      ul.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var i = b.dataset.u != null ? +b.dataset.u - 1 : +b.dataset.d, t = ord[i]; ord[i] = ord[i + 1]; ord[i + 1] = t; draw(); v.draw(); chk(); });
+      ul.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var i = b.dataset.u != null ? +b.dataset.u - 1 : +b.dataset.d, t = ord[i]; ord[i] = ord[i + 1]; ord[i + 1] = t; draw(); if (T.on) settle(1); else v.draw(); chk(); });
       ul.addEventListener('change', function (e) { vis[e.target.dataset.k] = e.target.checked; v.draw(); info(); });
       var stat = el('div', 'callout'); var chk = function () { var r = ord.map(function (k) { return '점선면'.indexOf(L[k][1]); }), ok = r.every(function (x, i) { return !i || x >= r[i - 1]; }) && ord.indexOf('landuse') > ord.indexOf('protected') - 2 && ord.indexOf('landuse') === 6; stat.className = 'callout ' + (ok ? 'ok' : 'warn'); stat.innerHTML = ok ? '✅ 점 → 선 → 면 순서예요. 가려지는 레이어가 없어요!' : '🔎 넓은 면이 위에 있어 다른 레이어를 가려요. <b>점 → 선 → 면</b>, 넓은 landuse는 맨 아래로 옮겨 보세요.'; };
       draw(); chk();
-      ctrl = [ul, stat, row(toggle('buildings: 1:10,000보다 확대했을 때만 보기', true, function (o) { st.rule = o; v.draw(); info(); }, '축척 기반 가시성 켜고 끄기'))];
+      var gapS = slider('층 간격', 0, 100, 5, 100, function (x) { return x ? x + '%' : '붙임'; }, function (x) { T.gap = x / 100; v.draw(); }, null); gapS.hidden = true;
+      var view = chips([['2d', '🗺️ 지도'], ['3d', '🗂️ 층층이 보기']], '2d', function (k) {
+        var on = k === '3d'; if (on === !!T.on) return; T.on = on; gapS.hidden = !on; v.box.classList.toggle('isglobe', on); v.box.classList.toggle('isstack', on);
+        if (on) { ord.forEach(function (n, i) { T.z[n] = 6 - i; }); T.gap = 1; gapS.set(100); } settle(on ? 1 : 0);
+      }, '층층이 벌려 가려진 레이어 찾기');
+      ctrl = [view, ul, gapS, stat, row(toggle('buildings: 1:10,000보다 확대했을 때만 보기', true, function (o) { st.rule = o; v.draw(); info(); }, '축척 기반 가시성 켜고 끄기'))];
     } else if (mode === 'symbol') {
       var sinfo = { one: '심볼 레이어가 1개라 검은 선만 있어요.', two: '교차점에서 검은 테두리가 흰 길을 끊어요. 피처를 하나씩 그리기 때문이에요.', level: '심볼 수준을 켜면 검은 선을 모두 그린 뒤 흰 선을 그려서 교차로가 이어져요.' };
       ctrl = [chips([['#d9dce6', '회색'], ['#f3a6b4', '분홍'], ['#cfe8c6', '연두']], st.luFill, function (k) { st.luFill = k; v.draw(); }, '채우기 색 바꾸기', 'landuse 채우기'),
