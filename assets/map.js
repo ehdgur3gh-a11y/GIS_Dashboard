@@ -40,13 +40,14 @@
       b[0].onclick = function () { me.zoomBy(1.6); }; b[1].onclick = function () { me.zoomBy(1 / 1.6); }; b[2].onclick = function () { me.home(); };
     }
     this.tip = el('div', 'map-tip'); this.tip.hidden = true; this.box.appendChild(this.tip);
-    var down = null, moved = false;
-    this.cv.addEventListener('pointerdown', function (e) { down = [e.clientX, e.clientY, me.cx, me.cy]; moved = false; });
+    var down = null, moved = false, last = null;
+    this.cv.addEventListener('pointerdown', function (e) { down = [e.clientX, e.clientY, me.cx, me.cy]; moved = false; last = [e.clientX, e.clientY]; });
     this.cv.addEventListener('pointermove', function (e) {
       if (down) {
         var dx = e.clientX - down[0], dy = e.clientY - down[1];
         if (!moved && Math.abs(dx) + Math.abs(dy) > 6) { moved = true; try { me.cv.setPointerCapture(e.pointerId); } catch (x) { } }
-        if (moved && !o.fixed && (e.pointerType !== 'touch' || me.z > 1.01)) { me.cx = down[2] - dx / me.s; me.cy = down[3] - dy / me.s; me.bound(); me.draw(); }
+        var turned = moved && o.drag && o.drag(e.clientX - last[0], e.clientY - last[1], e); last = [e.clientX, e.clientY];
+        if (moved && !turned && !o.fixed && (e.pointerType !== 'touch' || me.z > 1.01)) { me.cx = down[2] - dx / me.s; me.cy = down[3] - dy / me.s; me.bound(); me.draw(); }
       }
       if (o.move) o.move(me.at(e), e);
     });
@@ -83,12 +84,13 @@
     scale: function () { var q = this.world; this.s = Math.min(this.w / (q[2] - q[0]), this.h / (q[3] - q[1])) * this.z || 1; },
     bound: function () { var q = this.world; this.cx = clamp(this.cx, q[0], q[2]); this.cy = clamp(this.cy, q[1], q[3]); },
     zoomBy: function (f, at) {
+      if (this.o.zoomer && this.o.zoomer(f)) return;
       var z0 = this.z, max = this.o.maxZoom || 30; this.z = clamp(this.z * f, 1, max);
       if (at) { var k = this.z / z0; this.cx = at[0] - (at[0] - this.cx) / k; this.cy = at[1] - (at[1] - this.cy) / k; }
       if (this.z === 1) { var q = this.world; this.cx = (q[0] + q[2]) / 2; this.cy = (q[1] + q[3]) / 2; }
       this.scale(); this.bound(); this.draw(); if (this.o.onzoom) this.o.onzoom();
     },
-    home: function () { this.z = 1; this.zoomBy(1); },
+    home: function () { if (this.o.zoomer && this.o.zoomer(0)) return; this.z = 1; this.zoomBy(1); },
     focus: function (x, y, z) { this.z = z; this.cx = x; this.cy = y; this.scale(); this.draw(); if (this.o.onzoom) this.o.onzoom(); },
     size: function () {
       var r = [this.box.clientWidth, this.box.clientHeight], d = Math.min(window.devicePixelRatio || 1, 2);
@@ -488,17 +490,101 @@
     D.f = f; D.to = to; D.acc = acc; D.ix = ix; return D;
   }
   W.terrain = function (w) {
-    var mode = w.mode || 'hill', thr = 60, D, img = document.createElement('canvas'), ws = null, out = result(), pt = null, bnd = false;
+    var mode = w.mode || 'hill', thr = 60, D, img = document.createElement('canvas'), skin = document.createElement('canvas'), ws = null, out = result(), pt = null, bnd = false;
+    var g3 = null, on3 = false, cv3 = null, raf = 0, drops = null;
     var v = new View({
-      ratio: '1.45', maxZoom: 8, label: '백련저수지 주변 지형', click: function (q) {
-        var x = Math.floor(q[0]), y = Math.floor(q[1]); if (x < 0 || y < 0 || x >= D.w || y >= D.h) return; var i = y * D.w + x;
+      ratio: '1.45', maxZoom: 8, label: '백련저수지 주변 지형', click: function (q, e) {
+        if (on3) { var r = v.cv.getBoundingClientRect(); q = g3.pick((e.clientX - r.left) * v.w / r.width, (e.clientY - r.top) * v.h / r.height); if (!q) return; }
+        var x = Math.floor(q[0]), y = Math.floor(q[1]); if (x < 0 || y < 0 || x >= D.w || y >= D.h) return; var i = y * D.w + x; stopRain();
         if (mode !== 'ws') { pt = [x + .5, y + .5]; out.innerHTML = '이 셀의 고도 <b>' + num(D.z[i] / 10, 1) + ' m</b> · 흘러드는 셀 <b>' + num(D.acc[i]) + '개</b> (약 ' + num(D.acc[i] * 400 / 1e4, 1) + ' ha)'; return v.draw(); }
-        var b = i; for (var a = -2; a <= 2; a++) for (var c = -2; c <= 2; c++) { var X = x + a, Y = y + c; if (X >= 0 && Y >= 0 && X < D.w && Y < D.h && D.acc[Y * D.w + X] > D.acc[b]) b = Y * D.w + X; }
+        var b = i, R = on3 ? 5 : 2; for (var a = -R; a <= R; a++) for (var c = -R; c <= R; c++) { var X = x + a, Y = y + c; if (X >= 0 && Y >= 0 && X < D.w && Y < D.h && D.acc[Y * D.w + X] > D.acc[b]) b = Y * D.w + X; }
         ws = new Uint8Array(D.w * D.h); ws[b] = 1; for (var k = D.ix.length - 1; k >= 0; k--) { var t = D.to[D.ix[k]]; if (t >= 0 && ws[t]) ws[D.ix[k]] = 1; }
-        var n = ws.reduce(function (s, e) { return s + e; }, 0); pt = [b % D.w + .5, Math.floor(b / D.w) + .5]; render(); out.innerHTML = '출구점으로 모이는 유역 <b>' + num(n * 400 / 1e6, 2) + ' ㎢</b> (' + num(n) + '셀)<br><span class="small">누른 곳 근처에서 물이 가장 많이 모이는 셀로 출구점을 옮겨 계산했어요.</span>';
+        var n = ws.reduce(function (s, e) { return s + e; }, 0); ws.exit = b; pt = [b % D.w + .5, Math.floor(b / D.w) + .5]; render(); out.innerHTML = '출구점으로 모이는 유역 <b>' + num(n * 400 / 1e6, 2) + ' ㎢</b> (' + num(n) + '셀)<br><span class="small">누른 곳 근처에서 물이 가장 많이 모이는 셀로 출구점을 옮겨 계산했어요.</span>';
       },
-      paint: function (c) { v.W(); c.imageSmoothingEnabled = false; c.drawImage(img, 0, 0); v.S(); if (bnd) v.line(path([[].concat.apply([], D.basin)]), '#ffdf3d', 2.4); if (pt) v.dot(pt[0], pt[1], 5.5, '#e0265e', '#fff'); v.bar(20); }
+      drag: function (dx, dy, e) { // 손가락은 좌우 회전만 (위아래는 화면 넘기기)
+        if (!on3) return false; g3.yaw -= dx * .008; if (e.pointerType !== 'touch') g3.pitch = clamp(g3.pitch + dy * .006, .25, 1.45); v.draw(); return true;
+      },
+      zoomer: function (f) { if (!on3) return false; if (f) g3.zoom = clamp(g3.zoom * f, 1, 4); else { g3.zoom = 1; g3.yaw = .4; g3.pitch = .66; } v.draw(); return true; },
+      paint: function (c) {
+        if (on3) return paint3(c);
+        v.W(); c.imageSmoothingEnabled = false; c.drawImage(img, 0, 0); v.S(); if (lake()) v.fill(path([[].concat.apply([], D.water)]), LAKE); if (lake()) v.text('백련저수지', D.lakeAt[0], D.lakeAt[1], { size: 12, color: '#0f4f96', align: 'right', dx: 10, dy: 20 }); if (bnd) v.line(path([[].concat.apply([], D.basin)]), '#ffdf3d', 2.4); if (pt) v.dot(pt[0], pt[1], 5.5, '#e0265e', '#fff'); v.bar(20);
+      }
     });
+    var LAKE = '#2f8fe0';
+    function lake() { return mode !== 'dem' && mode !== 'flow'; }
+    /* ----- 3D ----- */
+    function tag(c, t, x, y, bg) {
+      c.font = '700 12px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; var W_ = c.measureText(t).width + 14; x = clamp(x, W_ / 2 + 4, v.w - W_ / 2 - 46);
+      c.fillStyle = bg; c.beginPath(); if (c.roundRect) c.roundRect(x - W_ / 2, y - 11, W_, 22, 11); else c.rect(x - W_ / 2, y - 11, W_, 22); c.fill(); c.fillStyle = '#fff'; c.fillText(t, x, y + .5);
+    }
+    function pin(c, x, y, t, color) { var a = g3.project(x, y, 0), b = g3.project(x, y, 15); if (a[0] < 0 || a[0] > v.w || a[1] < 0 || a[1] > v.h) return; c.strokeStyle = color; c.lineWidth = 2; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); c.beginPath(); c.arc(a[0], a[1], 4, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 1.4; c.strokeStyle = '#fff'; c.stroke(); tag(c, t, b[0], b[1] - 9, color); }
+    function paint3(c) {
+      var m = 0, k; if (drops) { m = drops.m; } g3.shade = mode === 'flow' ? .55 : mode === 'dem' ? .3 : 0;
+      g3.draw(v.w, v.h, v.d, drops && drops.buf, m);
+      if (lake()) pin(c, D.lakeAt[0], D.lakeAt[1], '백련저수지', '#1767b8');
+      if (pt) pin(c, pt[0], pt[1], mode === 'ws' ? '출구점' : num(D.z[Math.floor(pt[1]) * D.w + Math.floor(pt[0])] / 10, 1) + ' m', '#e0265e');
+      // 북쪽 표시
+      var X = 32, Y = 32, nx = Math.sin(g3.yaw) * 15, ny = -Math.cos(g3.yaw) * Math.sin(g3.pitch) * 15;
+      c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(X, Y, 23, 0, 7); c.fill(); c.lineCap = 'round'; c.lineWidth = 3; c.strokeStyle = '#b8c0d0'; c.beginPath(); c.moveTo(X, Y); c.lineTo(X - nx * .7, Y - ny * .7); c.stroke(); c.strokeStyle = '#e0265e'; c.beginPath(); c.moveTo(X, Y); c.lineTo(X + nx * .7, Y + ny * .7); c.stroke();
+      c.font = '800 11px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#e0265e'; c.fillText('북', X + nx * 1.15, Y + ny * 1.15);
+      c.textAlign = 'left'; c.font = '700 11px Pretendard, "Malgun Gothic", sans-serif'; k = '높이 ' + (Math.round(g3.ex * 10) / 10) + '배' + (g3.ex > 1.01 ? ' 과장' : ''); c.fillStyle = 'rgba(255,255,255,.88)'; c.fillRect(8, v.h - 28, c.measureText(k).width + 12, 20); c.fillStyle = '#1c2536'; c.fillText(k, 14, v.h - 17.5);
+    }
+    function dress() { // 3D 지형에 입힐 그림
+      if (!g3) return; var S = 6, c = skin.getContext('2d'); skin.width = D.w * S; skin.height = D.h * S; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, skin.width, skin.height); c.setTransform(S, 0, 0, S, 0, 0);
+      if (lake()) { c.fillStyle = LAKE; c.fill(path([[].concat.apply([], D.water)])); }
+      if (bnd) { c.strokeStyle = '#ffdf3d'; c.lineWidth = .9; c.lineJoin = 'round'; c.stroke(path([[].concat.apply([], D.basin)])); }
+      g3.texture(skin);
+    }
+    function calm() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+    function swing(to, ms, end) { // 시점을 부드럽게 옮기기
+      cancelAnimationFrame(raf); var a = { yaw: g3.yaw, pitch: g3.pitch, ex: g3.ex, zoom: g3.zoom }, t0 = null; if (calm()) ms = 1;
+      (function step(t) {
+        if (t && t0 === null) t0 = t; var k = t ? clamp((t - t0) / ms, 0, 1) : 0, e = k * k * (3 - 2 * k); for (var q in to) g3[q] = a[q] + (to[q] - a[q]) * e; v.draw();
+        if (k < 1) raf = requestAnimationFrame(step); else if (end) end();
+      })();
+    }
+    function set3(on, still) {
+      if (on === on3) return; stopRain();
+      if (on && !g3) {
+        cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
+        try { g3 = window.GIS3D && GIS3D(cv3, D); } catch (x) { g3 = null; if (window.console) console.error(x); }
+        if (!g3) { cv3.remove(); view.hidden = true; exg.hidden = true; rainB.hidden = true; return out.innerHTML = TX[mode]; }
+        cv3.addEventListener('webglcontextlost', function () { stopRain(); cancelAnimationFrame(raf); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+        dress();
+      }
+      if (on) { v.home(); on3 = true; show3(); if (still) return v.draw(); g3.yaw = 0; g3.pitch = 1.5; g3.ex = .02; g3.zoom = 1; swing({ yaw: .4, pitch: .66, ex: ex }, 1500); }
+      else swing({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, ex: .02, zoom: 1 }, 800, function () { on3 = false; show3(); v.draw(); });
+    }
+    function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); exg.hidden = !on3; }
+    /* ----- 빗방울: 셀마다 흐름 방향(D.to)을 따라 이동 ----- */
+    function stopRain() { if (drops) { cancelAnimationFrame(drops.raf); drops = null; rainB.innerHTML = RAIN; v.draw(); } }
+    function rain() {
+      if (drops) { stopRain(); out.innerHTML = TX[mode]; return; }
+      if (!on3) { set3(true); if (!on3) return; }
+      var N = 1500, P = [], cells = [], inN = 0, got = 0, use = mode === 'ws' && ws, t0 = null, me = drops = { buf: new Float32Array(N * 5), m: 0, raf: 0 }, i;
+      if (use) ws.forEach(function (e, j) { if (e) cells.push(j); });
+      for (i = 0; i < N; i++) { var c = use && i % 5 < 2 ? cells[Math.floor(Math.random() * cells.length)] : Math.floor(Math.random() * D.z.length), k = use && !ws[c] ? 0 : 1; inN += k; P.push({ i: c, t: -Math.random() * 2.4 - .7, k: k }); }
+      rainB.innerHTML = '⏹ 비 그치기';
+      out.innerHTML = use ? '유역 안 빗방울 <b>' + num(inN) + '개</b> 중 출구점 도착 <b class="got">0</b>개' : '빗방울이 골짜기로 모여 <b>같은 길</b>로 흘러요. 방울이 커지는 곳이 물이 많이 모이는 곳이에요.';
+      var last = 0; me.raf = requestAnimationFrame(function step(t) {
+        if (t0 === null) { t0 = last = t; } var dt = Math.min((t - last) / 1000, .05), m = 0, left = 0, B = me.buf; last = t;
+        P.forEach(function (p) {
+          if (p.end) return; p.t += dt; left++; if (p.t < -.7) return;
+          var a = p.i, x = a % D.w + .5, y = Math.floor(a / D.w) + .5, z = g3.up(a);
+          if (p.t < 0) z += -p.t * 60; // 하늘에서 떨어지는 중
+          else {
+            for (; ;) {
+              var b = D.to[p.i]; if (b < 0 || use && p.i === ws.exit) { p.end = true; if (use && p.i === ws.exit) got++; return; }
+              var L = Math.abs(b - p.i) === 1 || Math.abs(b - p.i) === D.w ? 1 : 1.414, d = L / 34; if (p.t < d) break; p.t -= d; p.i = b;
+            }
+            a = p.i; var f = p.t / d, x1 = b % D.w + .5, y1 = Math.floor(b / D.w) + .5; x = a % D.w + .5; y = Math.floor(a / D.w) + .5; x += (x1 - x) * f; y += (y1 - y) * f; z = g3.height(x, y);
+          }
+          B[m * 5] = x; B[m * 5 + 1] = y; B[m * 5 + 2] = z; B[m * 5 + 3] = (p.t < 0 ? 4 : 4 + Math.log(D.acc[p.i]) * .75) * Math.min(1.25, v.w / 620 + .35); B[m * 5 + 4] = p.k; m++;
+        });
+        me.m = m; if (use) { var o = out.querySelector('.got'); if (o) o.textContent = num(got); } v.draw();
+        if (left) me.raf = requestAnimationFrame(step); else { drops = null; rainB.innerHTML = RAIN; if (use) out.innerHTML = '유역 안에 떨어진 빗방울 <b>' + num(inN) + '개가 모두</b> 출구점에 도착했어요.<br><span class="small">회색 방울은 유역 밖에 떨어져 다른 곳으로 흘러갔어요.</span>'; }
+      });
+    }
     function render() {
       var W_ = D.w, H = D.h, c = img.getContext('2d'), I = c.createImageData(W_, H), lo = 1e9, hi = -1e9; D.z.forEach(function (z) { if (z < lo) lo = z; if (z > hi) hi = z; });
       var T = [[70, 130, 95], [168, 196, 120], [236, 216, 150], [186, 132, 88], [245, 240, 235]];
@@ -509,12 +595,81 @@
         if (mode === 'flow') { var a = Math.log(D.acc[i]) / Math.log(12000); C = [245 - 235 * a, 248 - 190 * a, 255 - 85 * a]; }
         if ((mode === 'stream' || mode === 'ws') && D.acc[i] >= thr) C = [20, 80, 220]; else if (mode === 'ws' && ws && ws[i]) C = [C[0] * .45 + 125, C[1] * .45 + 50, C[2] * .45 + 90];
         I.data[i * 4] = C[0]; I.data[i * 4 + 1] = C[1]; I.data[i * 4 + 2] = C[2]; I.data[i * 4 + 3] = 255;
-      } c.putImageData(I, 0, 0); v.draw();
+      } c.putImageData(I, 0, 0); dress(); v.draw();
     }
-    var TX = { dem: '밝을수록 높은 곳이에요. 지도를 눌러 셀의 고도를 확인해 보세요.', hill: '음영을 넣으면 산과 골짜기가 눈에 보여요. 지도를 눌러 고도를 확인해 보세요.', flow: '진할수록 물이 많이 모이는 셀이에요. 골짜기를 따라 선이 이어져요.', stream: '모인 셀 수가 기준 이상인 곳만 하천으로 정했어요. 기준을 바꿔 보세요.', ws: '파란 하천 위의 한 점(출구점)을 눌러 보세요. 그 점으로 물이 모이는 땅이 칠해져요.' };
-    var th = slider('하천 기준', 10, 500, 10, thr, function (x) { return x + '셀'; }, function (x) { thr = x; render(); }); th.hidden = true;
-    v.need(['dem'], function () { D = hydro(GEO.dem); img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); render(); out.innerHTML = TX[mode]; th.hidden = mode !== 'stream' && mode !== 'ws'; });
-    return frame('⛰️ 물이 모이는 길 찾기 — 백련저수지 유역', v, [chips([['dem', '① DEM'], ['hill', '② 음영기복'], ['flow', '③ 흐름 누적'], ['stream', '④ 하천 추출'], ['ws', '⑤ 유역 클릭']], mode, function (k) { mode = k; pt = null; ws = null; th.hidden = k !== 'stream' && k !== 'ws'; render(); out.innerHTML = TX[k]; }, '단계 차례로 누르기'), th, row(toggle('실습 자료의 유역 경계 겹치기', false, function (o) { bnd = o; v.draw(); }))], out);
+    var TX = { dem: '밝을수록 높은 곳이에요. 땅을 눌러 셀의 고도를 확인해 보세요.', hill: '음영을 넣으면 산과 골짜기가 눈에 보여요. 땅을 눌러 고도를 확인해 보세요.', flow: '진할수록 물이 많이 모이는 셀이에요. 골짜기를 따라 선이 이어져요.', stream: '모인 셀 수가 기준 이상인 곳만 하천으로 정했어요. 기준을 바꿔 보세요.', ws: '파란 하천 위의 한 점(출구점)을 눌러 보세요. 그 점으로 물이 모이는 땅이 칠해져요.' };
+    var ex = 1.5, RAIN = '🌧️ 비 내리기', th = slider('하천 기준', 10, 500, 10, thr, function (x) { return x + '셀'; }, function (x) { thr = x; render(); }); th.hidden = true;
+    var view = chips([['3d', '🏔️ 3D'], ['2d', '🗺️ 위에서']], '2d', function (k) { set3(k === '3d'); }, '3D 지형을 좌우로 끌어 돌려 보기', '보기');
+    var exg = slider('높이 과장', 1, 3, .5, ex, function (x) { return x + '배'; }, function (x) { ex = x; if (on3) { cancelAnimationFrame(raf); g3.ex = x; v.draw(); } }); exg.hidden = true;
+    var rainB = el('button', 'chip-btn', RAIN); rainB.type = 'button'; rainB.setAttribute('data-tap', '비를 내려 물길 보기'); rainB.addEventListener('click', rain);
+    var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>');
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) swing({ yaw: g3.yaw + (j ? -.785 : .785) }, 450); }; }); v.box.appendChild(turn);
+    v.need(['dem'], function () {
+      D = hydro(GEO.dem); D.lakeAt = [0, 1].map(function (k) { return D.water.reduce(function (s, p) { return s + p[k]; }, 0) / D.water.length; });
+      img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); render(); out.innerHTML = TX[mode]; th.hidden = mode !== 'stream' && mode !== 'ws'; if (w.start3d) set3(true, true);
+    });
+    return frame('⛰️ 물이 모이는 길 찾기 — 백련저수지 유역', v, [view, chips([['dem', '① DEM'], ['hill', '② 음영기복'], ['flow', '③ 흐름 누적'], ['stream', '④ 하천 추출'], ['ws', '⑤ 유역 클릭']], mode, function (k) { stopRain(); mode = k; pt = null; ws = null; th.hidden = k !== 'stream' && k !== 'ws'; render(); out.innerHTML = TX[k]; }, '단계 차례로 누르기'), row(rainB, toggle('실습 자료의 유역 경계', false, function (o) { bnd = o; dress(); v.draw(); })), th, exg], out);
+  };
+
+  /* =========================================================
+     9-2. 웅덩이 메우기 (설명용 작은 지형)
+     ========================================================= */
+  W.sink = function () {
+    var GW = 9, GH = 8, raw = [], fil = [], cur = [], yaw = .32, raf = 0, dr = null, filled = false, out = result(), x, y;
+    for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) raw.push(7.4 - y * .55 + Math.abs(x - 4) * .7);
+    [[4, 3, 1.9], [4, 4, 1.5], [3, 4, 1.6], [5, 3, 1.7]].forEach(function (p) { raw[p[1] * GW + p[0]] -= p[2]; });
+    function nb(i, f) { var X = i % GW, Y = (i - X) / GW; for (var b = -1; b <= 1; b++) for (var a = -1; a <= 1; a++) if ((a || b) && X + a >= 0 && X + a < GW && Y + b >= 0 && Y + b < GH) f((Y + b) * GW + X + a, a && b ? Math.SQRT2 : 1); }
+    // 아래 가장자리(출구)로 물이 빠질 때까지 메움
+    fil = raw.map(function (z, i) { return i === (GH - 1) * GW + 4 ? z : 99; });
+    for (var go = true; go;) { go = false; fil.forEach(function (z, i) { nb(i, function (j) { var t = Math.max(raw[i], fil[j] + .06); if (t < fil[i] - 1e-9) { fil[i] = t; go = true; } }); }); }
+    cur = raw.slice();
+    function down(i) { var best = 0, to = -1; nb(i, function (j, L) { var s = (cur[i] - cur[j]) / L; if (s > best) { best = s; to = j; } }); return to; }
+    var v = new View({
+      ratio: window.innerWidth < 860 ? '1.55' : '2.05', zoom: false, fixed: true, label: '웅덩이가 있는 작은 지형',
+      drag: function (dx) { yaw = clamp(yaw - dx * .008, -.75, .75); v.draw(); return true; },
+      paint: function (c) {
+        var s = Math.min(v.w / 11.6, v.h / 10.9), sa = Math.sin(yaw), ca = Math.cos(yaw), P = .84, Q = .46, ox = v.w / 2, oy = v.h * .52;
+        function px(x, y, z) { var a = x - GW / 2, b = y - GH / 2; return [ox + (a * ca - b * sa) * s, oy + (a * sa + b * ca) * s * P - (z - 5) * s * Q]; }
+        function quad(p, col) { c.beginPath(); p.forEach(function (q, k) { if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); }); c.closePath(); c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(40,50,60,.28)'; c.lineWidth = .8; c.stroke(); }
+        function col(z, k) { var t = clamp((z - 2) / 7, 0, 1); return 'rgb(' + [96 + 120 * t, 150 + 40 * t, 96 + 40 * t].map(function (e) { return Math.round(e * k); }) + ')'; }
+        function block(X, Y, a, b, top, side, side2) { // a → b 높이의 기둥
+          var A = [[X, Y], [X + 1, Y], [X + 1, Y + 1], [X, Y + 1]], f = function (i, z) { return px(A[i][0], A[i][1], z); };
+          if (sa > 0) quad([f(1, a), f(2, a), f(2, b), f(1, b)], side2); else quad([f(3, a), f(0, a), f(0, b), f(3, b)], side2);
+          quad([f(2, a), f(3, a), f(3, b), f(2, b)], side); quad([f(0, b), f(1, b), f(2, b), f(3, b)], top);
+        }
+        var ord = raw.map(function (_, i) { return i; }).sort(function (a, b) { var f = function (i) { return i % GW * sa + Math.floor(i / GW) * ca; }; return f(a) - f(b); });
+        ord.forEach(function (i) {
+          var X = i % GW, Y = Math.floor(i / GW), z = raw[i]; var wet = fil[i] > z + .2; block(X, Y, 1.4, z, wet && !filled ? '#8d5a3c' : col(z, 1), col(z, .8), col(z, .66));
+          if (cur[i] > z + .01) block(X, Y, z, cur[i], '#ffc93c', '#e6a817', '#c98e0c');
+        });
+        (dr || []).forEach(function (d) { // 물방울은 웅덩이 속에서도 보이게 맨 위에 그림
+            if (!(d.x > 0) || d.t < -.5 || d.end === 1) return; var q = px(d.x, d.y, d.z + .28); c.beginPath(); c.arc(q[0], q[1], s * .19, 0, 7); c.fillStyle = '#1d5fe0'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.3; c.stroke();
+        });
+        var e = px(4.5, GH + .1, raw[(GH - 1) * GW + 4]); c.font = '800 12px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText('▼ 출구', e[0], e[1] + 10); c.fillStyle = '#e0265e'; c.fillText('▼ 출구', e[0], e[1] + 10);
+      }
+    });
+    function rain() {
+      cancelAnimationFrame(raf); var N = 16, S = [], n = 0, lost = 0, exit = (GH - 1) * GW + 4, last = null;
+      for (var k = 0; k < N; k++) { var i = Math.floor(k / 9) * GW + k % 9; S.push({ i: i, t: -.5 - k * .09 }); } dr = S; out.innerHTML = '빗방울이 가장 가파른 이웃 칸으로 흘러요…';
+      raf = requestAnimationFrame(function step(t) {
+        var dt = last === null ? 0 : Math.min((t - last) / 1000, .05), move = 0; last = t;
+        S.forEach(function (d) {
+          if (d.end) return; move++; d.t += dt; var a = d.i, X = a % GW + .5, Y = Math.floor(a / GW) + .5; d.x = X; d.y = Y; d.z = cur[a] + Math.max(0, -d.t * 8); if (d.t < 0) return;
+          if (d.to == null) d.to = down(a); if (a === exit) { d.end = 1; n++; d.x = -9; return; } if (d.to < 0) { d.end = 2; lost++; d.x += (lost % 3 - 1) * .24; d.y += (Math.floor(lost / 3) % 3 - 1) * .24; return; }
+          var f = Math.min(1, d.t / .26); d.x += (d.to % GW + .5 - X) * f; d.y += (Math.floor(d.to / GW) + .5 - Y) * f; d.z = cur[Math.floor(d.y) * GW + Math.floor(d.x)]; if (f >= 1) { d.i = d.to; d.to = null; d.t = 0; }
+        });
+        v.draw(); if (move) raf = requestAnimationFrame(step); else { out.innerHTML = '빗방울 ' + N + '개 중 <b>' + n + '개</b>가 출구로 나갔어요. ' + (lost ? '<b>' + lost + '개</b>는 웅덩이에 갇혔어요!' : '물길이 끝까지 이어졌어요.'); }
+      });
+    }
+    function fill(on) {
+      cancelAnimationFrame(raf); dr = null; filled = on; var a = cur.slice(), b = on ? fil : raw, t0 = null;
+      out.innerHTML = on ? '<b>노란 칸</b>이 메운 높이예요. 물이 넘어갈 만큼만 올려요. 다시 비를 내려 보세요.' : '<b>갈색 칸</b>이 움푹 파인 원본 DEM이에요.';
+      raf = requestAnimationFrame(function step(t) { if (t0 === null) t0 = t; var k = clamp((t - t0) / 900, 0, 1); cur = a.map(function (z, i) { return z + (b[i] - z) * k; }); v.draw(); if (k < 1) raf = requestAnimationFrame(step); else cur = b.slice(); });
+    }
+    var rb = el('button', 'chip-btn', '🌧️ 비 내리기'); rb.type = 'button'; rb.setAttribute('data-tap', '비를 내려 보기'); rb.addEventListener('click', function () { cur = (filled ? fil : raw).slice(); rain(); });
+    out.style.minHeight = '4em';
+    v.need([], function () { v.setWorld(0, 0, 10, 10); out.innerHTML = '<b>갈색 칸</b>이 움푹 파인 원본 DEM이에요. 비를 내려 보세요.'; });
+    return frame('🕳️ 웅덩이를 메우면 달라지는 것 <span class="small muted">(설명용으로 만든 지형)</span>', v, [row(rb), chips([['0', '원본 DEM'], ['1', '웅덩이 메우기']], '0', function (k) { fill(k === '1'); }, '웅덩이를 메우고 다시 비 내리기')], out);
   };
 
   /* =========================================================
