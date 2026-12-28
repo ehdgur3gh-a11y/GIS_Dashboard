@@ -639,6 +639,7 @@ body.present.idle { cursor: none; }
 .map.isglobe .map-cv:active { cursor: grabbing; }
 .w-tall .map-grid { grid-template-columns: 1fr; }
 .w-tall .map-ctrl { order: -1; }
+.map-ctrl[inert] { opacity: .5; }
 .map-turn { position: absolute; right: 8px; top: 122px; display: none; gap: 4px; }
 .map.is3d .map-turn { display: grid; }
 .map-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px; }

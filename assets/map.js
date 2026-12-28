@@ -65,7 +65,7 @@
       function go() {
         if (started) return; started = true;
         var left = names.length;
-        function fin() { me.ready = true; me.msg.hidden = true; ready(); me.size(); setTimeout(function () { if (me.done) me.done(); }, 120); }
+        function fin() { me.ready = true; me.msg.hidden = true; if (me.ctrl) me.ctrl.inert = false; ready(); me.size(); setTimeout(function () { if (me.done) me.done(); }, 120); }
         if (!left) return fin();
         names.forEach(function (n) {
           var f = function () { if (--left === 0) fin(); };
@@ -157,7 +157,7 @@
   function frame(title, view, ctrl, out, side) {
     var box = el('div', 'w w-map' + (side === false ? '' : ' side')), c = el('div', 'map-ctrl');
     if (title) box.appendChild(el('div', 'w-title', title));
-    var g = el('div', 'map-grid'), m = el('div', 'map-main'); m.appendChild(view.box); if (out) m.appendChild(out); g.appendChild(m); ctrl.forEach(function (x) { c.appendChild(x); }); g.appendChild(c); box.appendChild(g);
+    var g = el('div', 'map-grid'), m = el('div', 'map-main'); m.appendChild(view.box); if (out) m.appendChild(out); g.appendChild(m); ctrl.forEach(function (x) { c.appendChild(x); }); g.appendChild(c); box.appendChild(g); view.ctrl = c; c.inert = !view.ready; // 자료가 준비될 때까지 단추 잠금
     view.done = function () { box.dispatchEvent(new Event('gis-ready', { bubbles: true })); };
     return box;
   }
