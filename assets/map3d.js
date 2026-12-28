@@ -116,3 +116,50 @@ window.GIS3D = function (cv, D) {
   };
   return me;
 };
+
+/* =========================================================
+   펼쳐지는 지구본: 두 모양(a → b) 사이를 t(0~1)로 이어 그림
+   모양 함수 f(경도, 위도, 조각 중심 경도) → [x, y, z] (라디안, y는 북쪽)
+   경도 30°짜리 12조각이라 귤껍질처럼 벌어질 수 있음
+   ========================================================= */
+window.GISGlobe = function (cv) {
+  'use strict';
+  var opt = { antialias: true, alpha: true, preserveDrawingBuffer: true };
+  var gl = cv.getContext('webgl', opt) || cv.getContext('experimental-webgl', opt);
+  if (!gl) return null;
+  var R = Math.PI / 180, p = gl.createProgram(), grid = [], I = [], uv = [], g, i, j, NX = 10, NY = 60;
+  [[gl.VERTEX_SHADER, 'attribute vec3 a,b;attribute vec2 u;uniform float t,g,S;uniform vec2 V;uniform vec4 r;varying vec2 q;varying float l;' +
+    'vec3 rot(vec3 p){p=vec3(p.x*r.x+p.z*r.y,p.y,p.z*r.x-p.x*r.y);return vec3(p.x,p.y*r.z-p.z*r.w,p.z*r.z+p.y*r.w);}' +
+    'void main(){vec3 p=rot(mix(a,b,t));float x=(u.x-.5)*6.2831853,y=(.5-u.y)*3.14159265;vec3 n=rot(vec3(cos(y)*sin(x),sin(y),cos(y)*cos(x)));' +
+    'l=mix(1.,.62+.46*max(dot(n,vec3(-.38,.45,.81)),0.),g);q=u;gl_Position=vec4(p.x*S*2./V.x,p.y*S*2./V.y,-p.z*.12,1.-p.z*.16);}'],
+  [gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 q;varying float l;uniform sampler2D T;void main(){gl_FragColor=vec4(gl_FrontFacing?texture2D(T,q).rgb*l:vec3(.97,.80,.56)*l,1.);}']].forEach(function (s) {
+    var o = gl.createShader(s[0]); gl.shaderSource(o, s[1]); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o);
+  });
+  gl.linkProgram(p); gl.useProgram(p);
+  for (g = 0; g < 12; g++) for (j = 0; j <= NY; j++) for (i = 0; i <= NX; i++) {
+    var lo = -180 + g * 30 + i * 30 / NX, la = 90 - j * 180 / NY, k = grid.length; grid.push([lo * R, la * R, (-165 + g * 30) * R]); uv.push((lo + 180) / 360, (90 - la) / 180);
+    if (i < NX && j < NY) I.push(k, k + NX + 1, k + 1, k + 1, k + NX + 1, k + NX + 2);
+  }
+  function buf(name, size, data) { var b = gl.createBuffer(), l = gl.getAttribLocation(p, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); return b; }
+  function pts(f) { var o = []; grid.forEach(function (q) { var r = f(q[0], q[1], q[2]); o.push(r[0], r[1], r[2] || 0); }); return o; }
+  buf('u', 2, uv); var ib = gl.createBuffer(), tex = gl.createTexture(), u = {};
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
+  ['t', 'g', 'S', 'V', 'r'].forEach(function (k) { u[k] = gl.getUniformLocation(p, k); });
+  gl.enable(gl.DEPTH_TEST);
+  var old = [];
+  return {
+    shapes: function (a, b) { old.forEach(function (x) { gl.deleteBuffer(x); }); old = [buf('a', 3, pts(a)), buf('b', 3, pts(b))]; },
+    texture: function (img) { // 2의 거듭제곱 크기 그림
+      gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      var e = gl.getExtension('EXT_texture_filter_anisotropic'); if (e) gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    },
+    draw: function (W, H, d, s) { // s = { t, globe, S, yaw, pitch }
+      var w = Math.round(W * d), h = Math.round(H * d); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(u.t, s.t); gl.uniform1f(u.g, s.globe); gl.uniform1f(u.S, s.S); gl.uniform2f(u.V, W, H); gl.uniform4f(u.r, Math.cos(s.yaw), Math.sin(s.yaw), Math.cos(s.pitch), Math.sin(s.pitch));
+      gl.drawElements(gl.TRIANGLES, I.length, gl.UNSIGNED_SHORT, 0);
+    }
+  };
+};

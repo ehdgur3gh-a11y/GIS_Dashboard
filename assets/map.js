@@ -418,8 +418,67 @@
   /* =========================================================
      7. 투영법 비교
      ========================================================= */
+  /* 돌려 보고 펼치는 지구본. shapes: { 이름: 평면 함수 }, scale(이름): 라디안 1의 화면 크기 */
+  function Globe(v, D, shapes, scale, lons) {
+    if (!window.GISGlobe) return null;
+    var R = Math.PI / 180, cv = el('canvas', 'map-cv map-gl'), G, skin = document.createElement('canvas'), a = 'globe', b = 'globe', t = 1, raf = 0, me = { on: false, yaw: -1.75, pitch: .35, zoom: 1, tis: true };
+    v.box.insertBefore(cv, v.cv); try { G = GISGlobe(cv); } catch (x) { G = null; if (window.console) console.error(x); } if (!G) { cv.remove(); return null; }
+    function ball(l, f) { return [Math.cos(f) * Math.sin(l), Math.sin(f), Math.cos(f) * Math.cos(l)]; }
+    function fn(k) { return k === 'globe' ? ball : shapes[k]; }
+    function size(k) { return k === 'globe' ? Math.min(v.w, v.h) * .40 * me.zoom : scale(k); }
+    function mix(p, q) { return p + (q - p) * t; }
+    me.skin = function () { worldSkin(skin, D, me.tis && lons); G.texture(skin); };
+    me.show = function (on) { me.on = on; cv.style.visibility = on ? 'visible' : 'hidden'; v.box.classList.toggle('isglobe', on && b === 'globe'); };
+    me.at = function (k) { cancelAnimationFrame(raf); a = b = k; t = 1; G.shapes(fn(k), fn(k)); }; // 바로 이 모양으로
+    me.go = function (k, ms, end) {
+      cancelAnimationFrame(raf); a = b; b = k; t = 0; if (a === 'globe') { me.yaw = Math.atan2(Math.sin(me.yaw), Math.cos(me.yaw)); }
+      G.shapes(fn(a), fn(b)); me.show(true); var t0 = null; if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1;
+      raf = requestAnimationFrame(function step(n) { if (t0 === null) t0 = n; var q = clamp((n - t0) / ms, 0, 1); t = q * q * (3 - 2 * q); v.draw(); if (q < 1) raf = requestAnimationFrame(step); else if (end) end(); });
+    };
+    me.drag = function (dx, dy, e) { if (!me.on) return false; if (b === 'globe' && t === 1) { me.yaw += dx * .008; if (e.pointerType !== 'touch') me.pitch = clamp(me.pitch + dy * .006, -1.2, 1.2); v.draw(); } return true; };
+    me.zoomer = function (f) { if (!me.on) return false; if (b === 'globe') { me.zoom = f ? clamp(me.zoom * f, 1, 3) : 1; if (!f) { me.yaw = -1.75; me.pitch = .35; } v.draw(); } return true; };
+    me.paint = function (c) {
+      var ga = a === 'globe' ? 1 : 0, gb = b === 'globe' ? 1 : 0, g = mix(ga, gb), yaw = me.yaw * g, pitch = me.pitch * g, S = mix(size(a), size(b));
+      G.draw(v.w, v.h, v.d, { t: t, globe: g, S: S, yaw: yaw, pitch: pitch });
+      if (g < 1) return; // 우리나라 위치
+      var q = ball(127.8 * R, 36.4 * R), x = q[0] * Math.cos(yaw) + q[2] * Math.sin(yaw), z = q[2] * Math.cos(yaw) - q[0] * Math.sin(yaw), y = q[1] * Math.cos(pitch) - z * Math.sin(pitch); z = z * Math.cos(pitch) + q[1] * Math.sin(pitch);
+      if (z < .22) return; var k = S / (1 - z * .16), X = v.w / 2 + x * k, Y = v.h / 2 - y * k; c.beginPath(); c.arc(X, Y, 4, 0, 7); c.fillStyle = '#1b4fd8'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
+      c.font = '800 12px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineWidth = 3; c.strokeText('우리나라', X + 8, Y); c.fillStyle = '#1b4fd8'; c.fillText('우리나라', X + 8, Y);
+    };
+    cv.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cv.remove(); me.on = false; if (me.lost) me.lost(); });
+    me.skin(); return me;
+  }
+  function worldSkin(skin, D, lons) { // 경위도 세계지도 그림 (3D에 입히거나 평면 그림에 씀)
+      var c = skin.getContext('2d'), k = 2048 / 3600; skin.width = 2048; skin.height = 1024; c.setTransform(k, 0, 0, k, 1024, 512); c.fillStyle = '#f3ead2'; c.fillRect(-1800, -900, 3600, 1800);
+      c.fillStyle = '#a9cdea'; c.fill(path(D), 'evenodd'); c.strokeStyle = 'rgba(60,80,110,.34)'; c.lineWidth = 3.5; var x, y;
+      for (x = -1800; x <= 1800; x += 300) { c.beginPath(); c.moveTo(x, -900); c.lineTo(x, 900); c.stroke(); } for (y = -600; y <= 600; y += 300) { c.beginPath(); c.moveTo(-1800, y); c.lineTo(1800, y); c.stroke(); }
+      if (lons) { var T = path(tissot(lons)); c.fillStyle = 'rgba(224,38,94,.5)'; c.fill(T); c.strokeStyle = '#b3203a'; c.lineWidth = 4; c.stroke(T); }
+  }
+  function tissot(lons) { // 지구 위에서 반지름 500 km인 원 (0.1° 좌표)
+    var R = Math.PI / 180, T = [], ang = 500 / 6371; for (var la = -60; la <= 60; la += 30) lons.forEach(function (lo) { var c = []; for (var i = 0; i < 40; i++) { var b = i / 40 * 2 * Math.PI, f1 = la * R, f2 = Math.asin(Math.sin(f1) * Math.cos(ang) + Math.cos(f1) * Math.sin(ang) * Math.cos(b)), l2 = lo * R + Math.atan2(Math.sin(b) * Math.sin(ang) * Math.cos(f1), Math.cos(ang) - Math.sin(f1) * Math.sin(f2)); c.push(l2 / R * 10, -f2 / R * 10); } T.push(c); });
+    return T;
+  }
+
+  /* 귤껍질처럼 벗기기 */
+  W.peel = function () {
+    var D, G = null, cur = 'globe', out = result(), flat = null, LON = [-135, -75, -15, 45, 105, 165];
+    var TX = { globe: '둥근 지구예요. <b>좌우로 끌면</b> 돌아가요. 빨간 원은 모두 반지름 500 km로 같아요.', gore: '귤껍질처럼 12조각으로 폈어요. 원은 거의 동그랗지만 <b>땅과 바다가 찢어졌어요.</b>', flat: '틈이 없어지도록 옆으로 늘렸어요. 이제 <b>원이 납작</b>해요. 위도 60°에서는 동서로 <b>2배</b> 늘어나요.' };
+    var SH = { gore: function (l, f, c) { return [c + (l - c) * Math.cos(f), f]; }, flat: function (l, f) { return [l, f]; } };
+    var v = new View({ ratio: window.innerWidth < 860 ? '1.6' : '2.75', zoom: false, fixed: true, label: '지구본을 귤껍질처럼 펼치는 그림', drag: function (x, y, e) { return G ? G.drag(x, y, e) : true; }, paint: function (c) {
+      if (G) return G.paint(c); // 3D를 못 쓰는 기기: 벗긴 모양을 평면으로
+      if (!flat) { flat = document.createElement('canvas'); worldSkin(flat, D, LON); }
+      var s = Math.min(v.w / 6.6, v.h / 3.4), g, y, k, H = Math.PI * s, st = H / 128;
+      for (y = 0; y < 128; y++) { k = cur === 'flat' ? 1 : Math.cos((y + .5 - 64) / 128 * Math.PI); for (g = 0; g < 12; g++) c.drawImage(flat, g * 2048 / 12, y * 8, 2048 / 12, 8, v.w / 2 + ((-165 + g * 30) * Math.PI / 180 - .2618 * k) * s, v.h / 2 - H / 2 + y * st, .5236 * k * s, st + .6); }
+    } });
+    var ch = chips([['globe', '① 지구본'], ['gore', '② 껍질 벗기기'], ['flat', '③ 틈 메우기']], cur, function (k) { if (k === cur) return; cur = k; out.innerHTML = TX[k]; if (G) G.go(k, 1900); else v.draw(); }, '①부터 차례로 누르기');
+    if (window.innerWidth < 860) out.style.minHeight = '5.6em';
+    v.need(['world'], function () { D = GEO.world; v.setWorld(0, 0, 10, 10); G = Globe(v, D, SH, function () { return Math.min(v.w / 6.6, v.h / 3.4); }, LON); if (G) { G.at('globe'); G.show(true); G.lost = plain; out.innerHTML = TX[cur]; } else plain(); });
+    function plain() { G = null; qsa('.chip-btn', ch)[0].hidden = true; if (cur === 'globe') { cur = 'gore'; ch.set(cur); } out.innerHTML = TX[cur]; v.draw(); }
+    var box = frame('🍊 지구본을 귤껍질처럼 벗겨 보기', v, [ch], out, false); box.classList.add('w-tall'); return box;
+  };
+
   W.proj = function (w) {
-    var R = Math.PI / 180, cur = w.start || 'geo', tis = true, D, P = null, out = result();
+    var R = Math.PI / 180, cur = w.start || 'globe', tis = true, D, P = null, out = result(), G = null, flat = {}, LON = [-150, -90, -30, 30, 90, 150];
     var PJ = {
       geo: ['경위도 그대로 (EPSG:4326)', function (l, f) { return [l, f]; }, '위도·경도를 그대로 x, y로 그린 그림이에요. 고위도로 갈수록 동서로 늘어나요. 단위가 <b>도(°)</b>라서 거리·면적 계산에는 쓰지 않아요.'],
       merc: ['웹 메르카토르 (EPSG:3857)', function (l, f) { f = clamp(f, -84 * R, 84 * R); return [l, Math.log(Math.tan(Math.PI / 4 + f / 2))]; }, '모양(각도)은 지키지만 고위도 면적이 크게 부풀어요. 위도 60°에서 면적이 <b>약 4배</b>예요. 온라인 배경지도에 써요.'],
@@ -436,13 +495,21 @@
     function build() {
       var frameR = dens([-1800, -899, 1800, -899, 1800, 899, -1800, 899], true), g = [], x, y, i;
       for (x = -1800; x <= 1800; x += 300) g.push(dens([x, -890, x, 890])); for (y = -600; y <= 600; y += 300) g.push(dens([-1800, y, 1800, y]));
-      var T = [], ang = 500 / 6371; for (var la = -60; la <= 60; la += 30) for (var lo = -150; lo <= 150; lo += 60) { var c = []; for (i = 0; i < 40; i++) { var b = i / 40 * 2 * Math.PI, f1 = la * R, f2 = Math.asin(Math.sin(f1) * Math.cos(ang) + Math.cos(f1) * Math.sin(ang) * Math.cos(b)), l2 = lo * R + Math.atan2(Math.sin(b) * Math.sin(ang) * Math.cos(f1), Math.cos(ang) - Math.sin(f1) * Math.sin(f2)); var a = pr(l2 / R * 10, -f2 / R * 10); c.push(a[0], a[1]); } T.push(c); }
+      var T = tissot(LON).map(function (r) { var o = []; for (i = 0; i < r.length; i += 2) { var a = pr(r[i], r[i + 1]); o.push(a[0], a[1]); } return o; });
       P = { sea: path(D.map(function (r) { return dens(r, true); })), fr: path([frameR]), g: path(g, true), t: path(T) };
-      var X = frameR.filter(function (_, i) { return i % 2 === 0; }), Y = frameR.filter(function (_, i) { return i % 2; }), p = 90; v.setWorld(Math.min.apply(null, X) - p, Math.min.apply(null, Y) - p, Math.max.apply(null, X) + p, Math.max.apply(null, Y) + p); out.innerHTML = '<b>' + PJ[cur][0] + '</b><br>' + PJ[cur][2];
+      var X = frameR.filter(function (_, i) { return i % 2 === 0; }), Y = frameR.filter(function (_, i) { return i % 2; }), p = 90; v.setWorld(Math.min.apply(null, X) - p, Math.min.apply(null, Y) - p, Math.max.apply(null, X) + p, Math.max.apply(null, Y) + p); flat[cur] = v.s * 1000; out.innerHTML = '<b>' + PJ[cur][0] + '</b><br>' + PJ[cur][2];
     }
-    var v = new View({ ratio: '1.5', maxZoom: 8, label: '세계지도 투영법 비교', paint: function () { v.fill(P.fr, '#f3ead2'); v.fill(P.sea, '#a9cdea'); v.line(P.g, 'rgba(60,80,110,.28)', .7); v.line(P.fr, '#5a6a80', 1); if (tis) { v.fill(P.t, 'rgba(224,38,94,.42)'); v.line(P.t, '#b3203a', .8); } } });
-    v.need(['world'], function () { D = GEO.world; build(); });
-    return frame('🌍 둥근 지구를 펴는 네 가지 방법', v, [chips(Object.keys(PJ).map(function (k) { return [k, PJ[k][0]]; }), cur, function (k) { cur = k; build(); }, '투영법 바꾸기'), row(toggle('빨간 원 (실제로는 모두 반지름 500 km)', true, function (o) { tis = o; v.draw(); }))], out);
+    function pick(k) {
+      if (k === cur) return; var was = cur; cur = k; v.z = 1;
+      if (k !== 'globe') build(); else out.innerHTML = BALL;
+      if (!G) return; if (!G.on) G.at(was); G.go(k, was === 'globe' || k === 'globe' ? 1900 : 1200, k === 'globe' ? null : function () { G.show(false); v.draw(); });
+    }
+    var BALL = '<b>지구본</b><br>빨간 원이 모두 같은 크기예요. 좌우로 끌어 돌려 본 뒤, 투영법을 골라 <b>펼쳐</b> 보세요.', SH = {}; Object.keys(PJ).forEach(function (k) { SH[k] = PJ[k][1]; });
+    var v = new View({ ratio: '1.5', maxZoom: 8, label: '세계지도 투영법 비교', drag: function (x, y, e) { return G ? G.drag(x, y, e) : false; }, zoomer: function (f) { return G ? G.zoomer(f) : false; }, paint: function (c) { if (G && G.on) return G.paint(c); if (!P) return; v.fill(P.fr, '#f3ead2'); v.fill(P.sea, '#a9cdea'); v.line(P.g, 'rgba(60,80,110,.28)', .7); v.line(P.fr, '#5a6a80', 1); if (tis) { v.fill(P.t, 'rgba(224,38,94,.42)'); v.line(P.t, '#b3203a', .8); } } });
+    var ch = chips([['globe', '🌐 지구본']].concat(Object.keys(PJ).map(function (k) { return [k, PJ[k][0]]; })), cur, pick, '지구본을 돌려 보고 투영법 고르기');
+    function plain() { G = null; qsa('.chip-btn', ch)[0].hidden = true; if (cur === 'globe') { cur = 'geo'; ch.set(cur); build(); } v.draw(); }
+    v.need(['world'], function () { D = GEO.world; G = Globe(v, D, SH, function (k) { return flat[k] || 1; }, LON); if (!G) return cur === 'globe' ? plain() : (plain(), build()); G.lost = plain; if (cur === 'globe') { v.setWorld(-3200, -1700, 3200, 1700); G.at('globe'); G.show(true); out.innerHTML = BALL; } else { G.at(cur); G.show(false); build(); } });
+    return frame('🌍 둥근 지구를 펴는 네 가지 방법', v, [ch, row(toggle('빨간 원 (실제로는 모두 반지름 500 km)', true, function (o) { tis = o; if (G) { G.tis = o; G.skin(); } v.draw(); }))], out);
   };
   W.degree = function () {
     var lat = 35, out = result(), g = el('div', 'deg');

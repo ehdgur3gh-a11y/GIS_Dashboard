@@ -635,6 +635,10 @@ body.present.idle { cursor: none; }
 .map.is3d { background: linear-gradient(#dcebfa, #f7fafd 70%); }
 .map.is3d .map-cv { cursor: grab; }
 .map.is3d .map-cv:active { cursor: grabbing; }
+.map.isglobe .map-cv { cursor: grab; }
+.map.isglobe .map-cv:active { cursor: grabbing; }
+.w-tall .map-grid { grid-template-columns: 1fr; }
+.w-tall .map-ctrl { order: -1; }
 .map-turn { position: absolute; right: 8px; top: 122px; display: none; gap: 4px; }
 .map.is3d .map-turn { display: grid; }
 .map-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px; }
