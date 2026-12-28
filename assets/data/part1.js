@@ -27,7 +27,7 @@ LESSONS.push(
         { icon: '📐', front: '같은 지도를 A3로도 뽑으려면?', back: '<b>동적 조판</b><br>수식으로 자동 배치해요. (6회차)' }] } },
     { kicker: '2교시 · 핵심 개념', title: '벡터와 래스터, 무엇이 다를까요?', min: 18,
       html: '<div class="vs"><div><h4>🔺 벡터</h4><ul><li>점·선·면으로 표현</li><li>경계가 또렷해요</li><li>속성을 많이 담아요</li><li>도로, 필지, 행정구역</li></ul></div><div><h4>🟦 래스터</h4><ul><li>같은 크기의 칸(셀)으로 표현</li><li>셀마다 값이 하나씩</li><li>연속으로 변하는 값에 좋아요</li><li>고도, 위성영상, 기온</li></ul></div></div>' + NOTE('셀 크기를 <b>해상도</b>라고 해요. 셀이 작으면 정밀하지만 파일이 커져요.'),
-      side: '<p class="muted small">[래스터]를 고르고 셀 크기를 1,500 m까지 키우면 공원 모양이 어떻게 될까요?</p>', layout: 'split-r', widget: { type: 'vecras' } },
+      side: '<p class="muted small">[두 장으로 벌리기]를 눌러 같은 공원의 벡터와 래스터를 위아래로 견주어 보세요. 셀 크기를 1,500 m까지 키우면 어느 쪽 모양이 달라질까요?</p>', layout: 'split-r', widget: { type: 'vecras' } },
     { kicker: '2교시 · 확인', title: '이 자료는 벡터? 래스터?', min: 10,
       html: LEAD('대상의 성질과 쓰임을 생각하며 골라 보세요.') + NOTE('💡 <b>경계가 분명한 물건</b>은 보통 벡터, <b>어디에나 값이 있는 현상</b>은 보통 래스터가 편해요.'),
       widget: { type: 'sort', bins: ['벡터', '래스터'], items: [{ text: '시군구 경계', bin: 0, why: '면(폴리곤)으로 저장해요.' }, { text: '5 m 간격 고도(DEM)', bin: 1, why: '셀마다 고도 값이 있어요.' }, { text: '용수로', bin: 0, why: '선(라인)으로 저장해요.' }, { text: '항공사진', bin: 1, why: '셀마다 색 값이 있어요.' }, { text: '양수장 위치', bin: 0, why: '점(포인트)으로 저장해요.' }, { text: '위성으로 본 지표면 온도', bin: 1, why: '모든 자리에 값이 있어요.' }] } },

@@ -170,30 +170,80 @@
   };
   function ramp(name, n) { var r = RAMP[name]; return n === 3 ? [r[0], r[2], r[4]] : n === 4 ? [r[0], r[1], r[3], r[4]] : r; }
 
+  /* ---------- 층층이 보기: 레이어마다 따로 그린 투명 필름을 기울여 쌓음 ----------
+     o.items: { 키: { name, color, draw(ctx) } } · o.order(): 위 → 아래 키 · o.on(키) · o.key(): 필름을 다시 그릴 조건
+     o.pins(): [{ x, y, hit: { 키: 통과 여부 } }] (선택) 필름을 꿰는 꼬치 */
+  function Stack(v, o) {
+    var me = this, keys = Object.keys(o.items), N = keys.length, step = Math.min(.59 / (N - 1), .4), T = this.T = { t: 0, yaw: .5, sq: .42, gap: 1, z: {}, raf: 0, key: '', film: {} };
+    function films() { // 화면 범위나 조건이 바뀔 때만 다시 그림
+      var key = [v.s, v.cx, v.cy, v.w, v.h, v.d, o.key ? o.key() : ''].join(); if (key === T.key) return; T.key = key; var main = v.ctx;
+      keys.forEach(function (k) {
+        var f = T.film[k] || (T.film[k] = document.createElement('canvas')); f.width = Math.round(v.w * v.d); f.height = Math.round(v.h * v.d); v.ctx = f.getContext('2d'); v.S(); o.items[k].draw(v.ctx);
+      }); v.ctx = main;
+    }
+    this.paint = function (c) {
+      films(); v.box.classList.toggle('zup', T.yaw > 0); // 확대 단추는 레이어 이름이 없는 쪽에
+      var w = v.w, h = v.h, t = T.t, a = T.yaw * t, sq = 1 + (T.sq - 1) * t, C = Math.cos(a), S = Math.sin(a), gap = T.gap * h * step * t;
+      var W0 = w * Math.abs(Math.cos(T.yaw)) + h * Math.abs(Math.sin(T.yaw)), H0 = (w * Math.abs(Math.sin(T.yaw)) + h * Math.abs(Math.cos(T.yaw))) * T.sq;
+      var K = clamp(Math.min((w - (w < 330 ? 104 : 122)) / W0, (h * .95 - (N - 1) * T.gap * h * step) / H0), .2, 1), k = 1 + (K - 1) * t, ox = w / 2 + (w < 330 ? 46 : 55) * t, oy = h / 2;
+      function px(x, y, z) { x -= w / 2; y -= h / 2; return [ox + (x * C - y * S) * k, oy + (x * S + y * C) * k * sq - (z - (N - 1) / 2) * gap]; }
+      var tags = [], list = keys.slice().sort(function (p, q) { return T.z[p] - T.z[q]; });
+      list.forEach(function (n) {
+        var z = T.z[n], on = o.on(n), q = [px(0, 0, z), px(w, 0, z), px(w, h, z), px(0, h, z)], d = v.d; v.S(); c.beginPath(); q.forEach(function (p, i) { if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }); c.closePath();
+        if (on) {
+          c.fillStyle = 'rgba(255,255,255,' + .34 * t * Math.min(1, T.gap * 2) + ')'; c.fill(); c.save(); c.clip(); var e = q[0]; c.setTransform(C * k * d, S * k * sq * d, -S * k * d, C * k * sq * d, e[0] * d, e[1] * d); c.drawImage(T.film[n], 0, 0, w, h); c.restore(); v.S();
+        } else c.setLineDash([4, 4]);
+        c.globalAlpha = t * (on ? 1 : .5); c.strokeStyle = o.items[n].color; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+        tags.push([n, q.reduce(function (m, p) { return p[0] < m[0] ? p : m; }), z]);
+      });
+      if (t < 1) return;
+      if (o.pins) o.pins().forEach(function (p) { // 꼬치: 통과한 필름은 ○, 걸린 필름은 ✕
+        var u = v.px(p.x, p.y); if (u[0] < 0 || u[1] < 0 || u[0] > w || u[1] > h) return; var top = px(u[0], u[1], N - .55), low = px(u[0], u[1], 0); c.lineCap = 'round'; c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); c.moveTo(top[0], top[1]); c.lineTo(low[0], low[1]); c.stroke(); c.strokeStyle = p.color; c.lineWidth = 2; c.stroke();
+        list.forEach(function (n) { if (!o.on(n) || p.hit[n] == null) return; var g = px(u[0], u[1], T.z[n]), y = p.hit[n]; c.beginPath(); c.arc(g[0], g[1], 6, 0, 7); c.fillStyle = y ? '#0f9d58' : '#5a647a'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 1.8; c.beginPath(); if (y) { c.moveTo(g[0] - 2.8, g[1]); c.lineTo(g[0] - .8, g[1] + 2.3); c.lineTo(g[0] + 3, g[1] - 2.3); } else { c.moveTo(g[0] - 2.2, g[1] - 2.2); c.lineTo(g[0] + 2.2, g[1] + 2.2); c.moveTo(g[0] + 2.2, g[1] - 2.2); c.lineTo(g[0] - 2.2, g[1] + 2.2); } c.stroke(); });
+      });
+      if (T.gap < .55) return; // 레이어 이름
+      c.font = '700 ' + (w < 330 ? 10 : 11.5) + 'px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+      tags.forEach(function (g) { var x = 8, i = o.items[g[0]], m = c.measureText(i.name).width, y = g[1][1]; c.globalAlpha = o.on(g[0]) ? 1 : .45; c.strokeStyle = i.color; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x + m + 5, y); c.lineTo(g[1][0], y); c.stroke(); c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText(i.name, x, y); c.fillStyle = '#1c2536'; c.fillText(i.name, x, y); c.globalAlpha = 1; });
+    };
+    this.settle = function (end) { // 기울기(t)와 층 높이를 목표까지 움직이기
+      cancelAnimationFrame(T.raf); var t0 = null, a = T.t, z0 = {}, ms = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : a === end ? 500 : 1100; keys.forEach(function (k) { z0[k] = T.z[k]; });
+      T.raf = requestAnimationFrame(function step(n) { if (t0 === null) t0 = n; var q = clamp((n - t0) / ms, 0, 1), e = q * q * (3 - 2 * q); T.t = a + (end - a) * e; o.order().forEach(function (k, i) { var to = N - 1 - i; T.z[k] = z0[k] == null ? to : z0[k] + (to - z0[k]) * e; }); v.tilt = T.t > 0; v.draw(); if (q < 1) T.raf = requestAnimationFrame(step); });
+    };
+    this.drag = function (dx, dy, e) { if (!T.t) return false; T.yaw = clamp(T.yaw - dx * .006, -1.1, 1.1); if (e.pointerType !== 'touch') T.sq = clamp(T.sq + dy * .003, .25, .8); v.draw(); return true; };
+    this.gap = slider('층 간격', 0, 100, 5, 100, function (x) { return x ? x + '%' : '붙임'; }, function (x) { T.gap = x / 100; v.draw(); }, null); this.gap.hidden = true;
+    this.show = function (on) {
+      if (on === !!T.on) return; T.on = on; me.gap.hidden = !on; v.box.classList.toggle('isglobe', on); v.box.classList.toggle('isstack', on);
+      if (on) { o.order().forEach(function (n, i) { T.z[n] = N - 1 - i; }); T.gap = 1; me.gap.set(100); } me.settle(on ? 1 : 0); if (o.shown) o.shown(on);
+    };
+    this.view = chips([['2d', '🗺️ 지도'], ['3d', '🗂️ 층층이 보기']], '2d', function (k) { me.show(k === '3d'); }, o.tap);
+  }
+
   /* =========================================================
      1. 벡터와 래스터
      ========================================================= */
   W.vecras = function () {
-    var cell = 500, mode = 'both', P, R, A;
+    var cell = 500, mode = 'both', P, R, A, n = 0, S3;
     var v = new View({
-      ratio: '16 / 11', zoom: false, label: '본테복 국립공원을 벡터와 래스터로 표현한 그림', paint: function (c, v) {
-        var u = cell / 5, q = v.world, n = 0;
-        if (mode !== 'vec') {
-          for (var y = q[1]; y < q[3]; y += u) for (var x = q[0]; x < q[2]; x += u) if (inside(R, x + u / 2, y + u / 2)) {
-            n++; var a = v.px(x, y), s = u * v.s; c.fillStyle = 'rgba(8,127,124,.55)'; c.fillRect(a[0], a[1], s - (s > 5 ? .7 : 0), s - (s > 5 ? .7 : 0));
-          }
-          if (u * v.s > 7) { c.strokeStyle = 'rgba(30,50,80,.13)'; c.lineWidth = 1; for (var gx = q[0]; gx < q[2]; gx += u) { var p1 = v.px(gx, 0)[0]; c.beginPath(); c.moveTo(p1, 0); c.lineTo(p1, v.h); c.stroke(); } for (var gy = q[1]; gy < q[3]; gy += u) { var p2 = v.px(0, gy)[1]; c.beginPath(); c.moveTo(0, p2); c.lineTo(v.w, p2); c.stroke(); } }
-        }
-        if (mode !== 'ras') { if (mode === 'vec') v.fill(P, 'rgba(8,127,124,.35)'); v.line(P, '#b3203a', 2); for (var i = 0; mode === 'vec' && i < R.length; i += 2) v.dot(R[i], R[i + 1], 2, '#b3203a'); }
+      ratio: '16 / 11', zoom: false, label: '본테복 국립공원을 벡터와 래스터로 표현한 그림', drag: function (dx, dy, e) { return S3.drag(dx, dy, e); }, paint: function (c) {
+        if (S3.T.t) S3.paint(c); else { if (mode !== 'vec') ras(c); if (mode !== 'ras') vec(mode === 'vec'); }
         var ra = n * cell * cell;
         out.innerHTML = mode === 'vec' ? '벡터: 꼭짓점 <b>' + R.length / 2 + '개</b>를 이은 경계선이에요. 면적 <b>' + num(A / 1e6, 2) + ' ㎢</b>'
           : '래스터: 칸 <b>' + num(n) + '개</b> × ' + num(cell) + ' m × ' + num(cell) + ' m = <b>' + num(ra / 1e6, 2) + ' ㎢</b><br>벡터 면적 ' + num(A / 1e6, 2) + ' ㎢와 차이 <b>' + num(Math.abs(ra - A) / A * 100, 1) + '%</b>';
       }
     });
+    function ras(c) {
+      var u = cell / 5, q = v.world; n = 0;
+      for (var y = q[1]; y < q[3]; y += u) for (var x = q[0]; x < q[2]; x += u) if (inside(R, x + u / 2, y + u / 2)) {
+        n++; var a = v.px(x, y), s = u * v.s; c.fillStyle = 'rgba(8,127,124,.55)'; c.fillRect(a[0], a[1], s - (s > 5 ? .7 : 0), s - (s > 5 ? .7 : 0));
+      }
+      if (u * v.s > 7) { c.strokeStyle = 'rgba(30,50,80,.13)'; c.lineWidth = 1; for (var gx = q[0]; gx < q[2]; gx += u) { var p1 = v.px(gx, 0)[0]; c.beginPath(); c.moveTo(p1, 0); c.lineTo(p1, v.h); c.stroke(); } for (var gy = q[1]; gy < q[3]; gy += u) { var p2 = v.px(0, gy)[1]; c.beginPath(); c.moveTo(0, p2); c.lineTo(v.w, p2); c.stroke(); } }
+    }
+    function vec(full) { if (full) v.fill(P, 'rgba(8,127,124,.35)'); v.line(P, '#b3203a', 2); for (var i = 0; full && i < R.length; i += 2) v.dot(R[i], R[i + 1], 2, '#b3203a'); }
+    S3 = new Stack(v, { items: { vec: { name: '벡터(점과 선)', color: '#b3203a', draw: function () { vec(true); } }, ras: { name: '래스터(칸)', color: '#087f7c', draw: ras } }, order: function () { return ['vec', 'ras']; }, on: function () { return true; }, key: function () { return cell; } });
     var out = result();
     v.need(['map'], function () { var g = GEO.map.protected[0]; R = g.r[0]; P = path(g.r); A = ringArea(R) * 25; var xs = R.filter(function (_, i) { return i % 2 === 0; }), ys = R.filter(function (_, i) { return i % 2; }); v.setWorld(Math.min.apply(null, xs) - 90, Math.min.apply(null, ys) - 60, Math.max.apply(null, xs) + 90, Math.max.apply(null, ys) + 60); });
     return frame('🟩 같은 공원, 두 가지 표현', v, [
-      chips([['vec', '벡터'], ['ras', '래스터'], ['both', '겹쳐 보기']], mode, function (k) { mode = k; v.draw(); }, '표현 방식 고르기'),
+      chips([['vec', '벡터'], ['ras', '래스터'], ['both', '겹쳐 보기'], ['sep', '🗂️ 두 장으로 벌리기']], mode, function (k) { mode = k; if (k !== 'sep' && k !== 'both' && S3.T.on) { cancelAnimationFrame(S3.T.raf); S3.T.t = 0; v.tilt = false; } S3.show(k === 'sep'); S3.gap.hidden = true; v.draw(); }, '표현 방식 고르기'),
       slider('셀 크기', 100, 1500, 100, cell, function (x) { return num(x) + ' m'; }, function (x) { cell = x; v.draw(); }, '셀 크기 바꾸기')], out);
   };
 
@@ -210,43 +260,13 @@
     var CITY = [820, 440];
     function denom() { return 5 / v.s / 0.00026458; }
     var v = new View({
-      ratio: w.ratio || '4 / 3', maxZoom: 40, label: '스웰렌담 지역 지도', onzoom: info, drag: function (dx, dy, e) { if (!T.t) return false; T.yaw = clamp(T.yaw - dx * .006, -1.1, 1.1); if (e.pointerType !== 'touch') T.sq = clamp(T.sq + dy * .003, .25, .8); v.draw(); return true; },
+      ratio: w.ratio || '4 / 3', maxZoom: 40, label: '스웰렌담 지역 지도', onzoom: info, drag: function (dx, dy, e) { return S3 ? S3.drag(dx, dy, e) : false; },
       paint: function (c) {
-        if (T.t) return stack(c);
+        if (S3 && S3.T.t) return S3.paint(c);
         ord.slice().reverse().forEach(function (k) { if (vis[k]) layer[k](c); }); v.bar(5);
       }
     });
-    /* ----- 층층이 보기: 레이어마다 따로 그린 투명 필름을 기울여 쌓음 ----- */
-    var T = { t: 0, yaw: .5, sq: .42, gap: 1, z: {}, raf: 0, key: '', film: {} };
-    function films() { // 화면 범위가 바뀔 때만 다시 그림
-      var key = [v.s, v.cx, v.cy, v.w, v.h, v.d, st.rule].join(); if (key === T.key) return; T.key = key; var main = v.ctx;
-      good.forEach(function (k) {
-        var f = T.film[k] || (T.film[k] = document.createElement('canvas')); f.width = Math.round(v.w * v.d); f.height = Math.round(v.h * v.d); v.ctx = f.getContext('2d'); v.S(); layer[k]();
-      }); v.ctx = main;
-    }
-    function stack(c) {
-      films(); v.box.classList.toggle('zup', T.yaw > 0); // 확대 단추는 레이어 이름이 없는 쪽에
-      var w = v.w, h = v.h, t = T.t, a = T.yaw * t, sq = 1 + (T.sq - 1) * t, C = Math.cos(a), S = Math.sin(a), gap = T.gap * h * .098 * t;
-      var W0 = w * Math.abs(Math.cos(T.yaw)) + h * Math.abs(Math.sin(T.yaw)), H0 = (w * Math.abs(Math.sin(T.yaw)) + h * Math.abs(Math.cos(T.yaw))) * T.sq;
-      var K = clamp(Math.min((w - (w < 330 ? 104 : 122)) / W0, (h * .95 - 6 * T.gap * h * .098) / H0), .2, 1), k = 1 + (K - 1) * t, ox = w / 2 + (w < 330 ? 46 : 55) * t, oy = h / 2;
-      function px(x, y, z) { x -= w / 2; y -= h / 2; return [ox + (x * C - y * S) * k, oy + (x * S + y * C) * k * sq - (z - 3) * gap]; }
-      var tags = [], list = good.slice().sort(function (p, q) { return T.z[p] - T.z[q]; });
-      list.forEach(function (n) {
-        var z = T.z[n], q = [px(0, 0, z), px(w, 0, z), px(w, h, z), px(0, h, z)], d = v.d; v.S(); c.beginPath(); q.forEach(function (p, i) { if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }); c.closePath();
-        if (vis[n]) {
-          c.fillStyle = 'rgba(255,255,255,' + .34 * t * Math.min(1, T.gap * 2) + ')'; c.fill(); c.save(); c.clip(); var o = q[0]; c.setTransform(C * k * d, S * k * sq * d, -S * k * d, C * k * sq * d, o[0] * d, o[1] * d); c.drawImage(T.film[n], 0, 0, w, h); c.restore(); v.S();
-        } else c.setLineDash([4, 4]);
-        c.globalAlpha = t * (vis[n] ? 1 : .5); c.strokeStyle = L[n][2]; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
-        tags.push([n, q.reduce(function (m, p) { return p[0] < m[0] ? p : m; }), z]);
-      });
-      if (t < 1 || T.gap < .55) return; // 레이어 이름
-      c.font = '700 ' + (w < 330 ? 10 : 11.5) + 'px Pretendard, "Malgun Gothic", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
-      tags.forEach(function (g) { var x = 8, n = L[g[0]][0], m = c.measureText(n).width, y = g[1][1]; c.globalAlpha = vis[g[0]] ? 1 : .45; c.strokeStyle = L[g[0]][2]; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x + m + 5, y); c.lineTo(g[1][0], y); c.stroke(); c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText(n, x, y); c.fillStyle = '#1c2536'; c.fillText(n, x, y); c.globalAlpha = 1; });
-    }
-    function settle(end) { // 기울기(t)와 층 높이를 목표까지 움직이기
-      cancelAnimationFrame(T.raf); var t0 = null, a = T.t, z0 = {}, ms = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : a === end ? 500 : 1100; good.forEach(function (k) { z0[k] = T.z[k]; });
-      T.raf = requestAnimationFrame(function step(n) { if (t0 === null) t0 = n; var q = clamp((n - t0) / ms, 0, 1), e = q * q * (3 - 2 * q); T.t = a + (end - a) * e; ord.forEach(function (k, i) { var to = 6 - i; T.z[k] = z0[k] == null ? to : z0[k] + (to - z0[k]) * e; }); v.tilt = T.t > 0; v.draw(); if (q < 1) T.raf = requestAnimationFrame(step); });
-    }
+    var S3 = null;
     function info() { if (!v.ready) return; var d = denom(); if (mode === 'order') say('현재 축척 약 <b>1 : ' + num(Math.round(d / 100) * 100) + '</b>' + (st.rule && vis.buildings ? (d > 10000 ? ' — 1:10,000보다 작은 축척이라 <b>buildings는 숨겨졌어요</b>. ＋를 눌러 확대해 보세요.' : ' — 충분히 확대되어 <b>buildings가 보여요</b>.') : '')); }
     function say(h) { out.innerHTML = h; }
     function luColor(f) {
@@ -281,16 +301,13 @@
       var draw = function () {
         ul.innerHTML = ord.map(function (k, i) { return '<div class="lyr-r"><label><input type="checkbox" data-k="' + k + '"' + (vis[k] ? ' checked' : '') + '><i class="t' + '점선면'.indexOf(L[k][1]) + '" style="--c:' + L[k][2] + '"></i>' + L[k][0] + '</label><span><button type="button" data-u="' + i + '" aria-label="' + L[k][0] + ' 위로"' + (i ? '' : ' disabled') + '>▲</button><button type="button" data-d="' + i + '" aria-label="' + L[k][0] + ' 아래로"' + (i < 6 ? '' : ' disabled') + '>▼</button></span></div>'; }).join('');
       };
-      ul.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var i = b.dataset.u != null ? +b.dataset.u - 1 : +b.dataset.d, t = ord[i]; ord[i] = ord[i + 1]; ord[i + 1] = t; draw(); if (T.on) settle(1); else v.draw(); chk(); });
+      ul.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var i = b.dataset.u != null ? +b.dataset.u - 1 : +b.dataset.d, t = ord[i]; ord[i] = ord[i + 1]; ord[i + 1] = t; draw(); if (S3.T.on) S3.settle(1); else v.draw(); chk(); });
       ul.addEventListener('change', function (e) { vis[e.target.dataset.k] = e.target.checked; v.draw(); info(); });
       var stat = el('div', 'callout'); var chk = function () { var r = ord.map(function (k) { return '점선면'.indexOf(L[k][1]); }), ok = r.every(function (x, i) { return !i || x >= r[i - 1]; }) && ord.indexOf('landuse') > ord.indexOf('protected') - 2 && ord.indexOf('landuse') === 6; stat.className = 'callout ' + (ok ? 'ok' : 'warn'); stat.innerHTML = ok ? '✅ 점 → 선 → 면 순서예요. 가려지는 레이어가 없어요!' : '🔎 넓은 면이 위에 있어 다른 레이어를 가려요. <b>점 → 선 → 면</b>, 넓은 landuse는 맨 아래로 옮겨 보세요.'; };
       draw(); chk();
-      var gapS = slider('층 간격', 0, 100, 5, 100, function (x) { return x ? x + '%' : '붙임'; }, function (x) { T.gap = x / 100; v.draw(); }, null); gapS.hidden = true;
-      var view = chips([['2d', '🗺️ 지도'], ['3d', '🗂️ 층층이 보기']], '2d', function (k) {
-        var on = k === '3d'; if (on === !!T.on) return; T.on = on; gapS.hidden = !on; v.box.classList.toggle('isglobe', on); v.box.classList.toggle('isstack', on);
-        if (on) { ord.forEach(function (n, i) { T.z[n] = 6 - i; }); T.gap = 1; gapS.set(100); } settle(on ? 1 : 0);
-      }, '층층이 벌려 가려진 레이어 찾기');
-      ctrl = [view, ul, gapS, stat, row(toggle('buildings: 1:10,000보다 확대했을 때만 보기', true, function (o) { st.rule = o; v.draw(); info(); }, '축척 기반 가시성 켜고 끄기'))];
+      var it = {}; good.forEach(function (k) { it[k] = { name: L[k][0], color: L[k][2], draw: layer[k] }; });
+      S3 = new Stack(v, { items: it, order: function () { return ord; }, on: function (k) { return vis[k]; }, key: function () { return st.rule; }, tap: '층층이 벌려 가려진 레이어 찾기' });
+      ctrl = [S3.view, ul, S3.gap, stat, row(toggle('buildings: 1:10,000보다 확대했을 때만 보기', true, function (o) { st.rule = o; v.draw(); info(); }, '축척 기반 가시성 켜고 끄기'))];
     } else if (mode === 'symbol') {
       var sinfo = { one: '심볼 레이어가 1개라 검은 선만 있어요.', two: '교차점에서 검은 테두리가 흰 길을 끊어요. 피처를 하나씩 그리기 때문이에요.', level: '심볼 수준을 켜면 검은 선을 모두 그린 뒤 흰 선을 그려서 교차로가 이어져요.' };
       ctrl = [chips([['#d9dce6', '회색'], ['#f3a6b4', '분홍'], ['#cfe8c6', '연두']], st.luFill, function (k) { st.luFill = k; v.draw(); }, '채우기 색 바꾸기', 'landuse 채우기'),
@@ -368,22 +385,49 @@
     b.push(hi); return b;
   }
   W.choro = function (w) {
-    var K = [['기후노출', 'YlGn'], ['민감도', 'YlOrRd'], ['적응능력', 'Purples'], ['취약성', 'Blues'], ['영향', 'Oranges']], key = w.key || 0, m = w.method || 'eq', n = w.n || 5, D, br, vals, cur = -1;
+    var K = [['기후노출', 'YlGn'], ['민감도', 'YlOrRd'], ['적응능력', 'Purples'], ['취약성', 'Blues'], ['영향', 'Oranges']], key = w.key || 0, m = w.method || 'eq', n = w.n || 5, D, br, vals, cur = -1, g3 = null, on3 = false, cv3 = null, raf = 0, raf2 = 0;
     var out = result(), hist = el('div', 'chart-box');
     function cls(x) { var i = 0; while (i < n - 1 && x > br[i + 1] + 1e-12) i++; return i; }
     var v = new View({
-      ratio: w.ratio || '1 / 1.02', maxZoom: 14, label: '전국 시군구 단계구분도', click: function (q) { cur = -1; for (var i = 0; i < D.length; i++) if (v.hit(D[i].p, q[0], q[1])) cur = i; v.draw(); pick(); },
-      paint: function () { var C = ramp(K[key][1], n); D.forEach(function (f) { v.fill(f.p, C[cls(f.v[key])]); v.line(f.p, 'rgba(70,80,95,.55)', .5); }); if (cur >= 0) v.line(D[cur].p, '#e0265e', 2.4); v.bar(100); }
+      ratio: w.ratio || '1 / 1.02', maxZoom: 14, label: '전국 시군구 단계구분도', click: function (q, e) { if (on3) { var r = v.cv.getBoundingClientRect(); cur = g3.pick((e.clientX - r.left) * v.w / r.width, (e.clientY - r.top) * v.h / r.height); sync(); return pick(); } cur = -1; for (var i = 0; i < D.length; i++) if (v.hit(D[i].p, q[0], q[1])) cur = i; v.draw(); pick(); },
+      drag: function (dx, dy, e) { if (!on3) return false; g3.yaw -= dx * .008; if (e.pointerType !== 'touch') g3.pitch = clamp(g3.pitch + dy * .006, .3, 1.5); v.draw(); return true; },
+      zoomer: function (f) { if (!on3) return false; var z = f ? clamp(g3.zoom * f, 1, 6) : 1, c = z > 1.01 && cur >= 0 ? g3.centers[cur] : [GEO.sgg.w / 2, GEO.sgg.h / 2]; to(f ? { zoom: z, x: c[0], y: c[1] } : { zoom: 1, x: c[0], y: c[1], yaw: .3, pitch: .86 }, 350); return true; },
+      paint: function (c) {
+        if (on3) { g3.draw(v.w, v.h, v.d); var k = '기둥 높이 = ' + K[key][0] + ' 값'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '700 11px Pretendard, "Malgun Gothic", sans-serif'; c.fillStyle = 'rgba(255,255,255,.88)'; c.fillRect(8, v.h - 28, c.measureText(k).width + 12, 20); c.fillStyle = '#1c2536'; c.fillText(k, 14, v.h - 17.5); return; }
+        var C = ramp(K[key][1], n); D.forEach(function (f) { v.fill(f.p, C[cls(f.v[key])]); v.line(f.p, 'rgba(70,80,95,.55)', .5); }); if (cur >= 0) v.line(D[cur].p, '#e0265e', 2.4); v.bar(100); }
     });
+    /* ----- 3D: 시군구를 값만큼 세운 기둥 ----- */
+    function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+    function sync() { if (!g3) return; var C = ramp(K[key][1], n).map(rgb); g3.set(D.map(function (f) { return f.v[key]; }), D.map(function (f, i) { return i === cur ? [240, 60, 120] : C[cls(f.v[key])]; })); v.draw(); }
+    function run(ms, f, end, slot) {
+      var t0 = null; if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1; function put(id) { if (slot) raf2 = id; else raf = id; }
+      cancelAnimationFrame(slot ? raf2 : raf); put(requestAnimationFrame(function step(t) { if (!g3) return; if (t0 === null) t0 = t; var k = clamp((t - t0) / ms, 0, 1); f(k * k * (3 - 2 * k)); v.draw(); if (k < 1) put(requestAnimationFrame(step)); else if (end) end(); }));
+    }
+    function to(q, ms, end) { var g = { x: g3.at[0], y: g3.at[1] }, a = {}, k; for (k in q) a[k] = k in g ? g[k] : g3[k]; run(ms, function (e) { for (var k in q) { var z = a[k] + (q[k] - a[k]) * e; if (k === 'x') g3.at[0] = z; else if (k === 'y') g3.at[1] = z; else g3[k] = z; } }, end); }
+    function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); }
+    function set3(on) {
+      if (on === on3) return;
+      if (on && !g3) {
+        cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
+        try { g3 = window.GISPrism && GISPrism(cv3, GEO.sgg.w, GEO.sgg.h, D.map(function (f) { return f.r; })); } catch (x) { g3 = null; if (window.console) console.error(x); }
+        if (!g3) { cv3.remove(); view.hidden = true; return; }
+        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+      }
+      if (on) { v.home(); on3 = true; show3(); g3.mix = 1; sync(); g3.yaw = 0; g3.pitch = 1.5; g3.rise = 0; g3.zoom = 1; g3.at = [GEO.sgg.w / 2, GEO.sgg.h / 2]; to({ yaw: .3, pitch: .86 }, 800, function () { to({ rise: 1 }, 1100); }); }
+      else to({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, rise: 0, zoom: 1, x: GEO.sgg.w / 2, y: GEO.sgg.h / 2 }, 800, function () { on3 = false; show3(); v.draw(); });
+    }
+    var view = chips([['2d', '🗺️ 지도'], ['3d', '🏙️ 3D 기둥']], '2d', function (k) { set3(k === '3d'); }, '같은 색 안의 높이 차이 보기');
+    var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>');
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .86, rise: 1 }, 450); }; }); v.box.appendChild(turn);
     function pick() { if (cur < 0) return v.say(''); var f = D[cur], g = cls(f.v[key]); v.say('<b>' + (f.s === f.n ? '' : f.s + ' ') + f.n + '</b><br>' + K[key][0] + ' ' + f.v[key].toFixed(3) + (n === 3 ? ' · ' + (3 - g) + '등급' : ' · ' + (g + 1) + '단계')); }
     function calc() {
       vals = D.map(function (f) { return f.v[key]; }); br = breaks(vals, n, m); var C = ramp(K[key][1], n), cnt = C.map(function () { return 0; }); vals.forEach(function (x) { cnt[cls(x)]++; });
       var lo = br[0], hi = br[n], H = []; for (var i = 0; i < 30; i++) H.push(0); vals.forEach(function (x) { H[Math.min(29, Math.floor((x - lo) / (hi - lo) * 30))]++; }); var mx = Math.max.apply(null, H);
       hist.innerHTML = '<svg viewBox="0 0 300 84" role="img" aria-label="값의 분포와 경곗값">' + H.map(function (h, i) { return '<rect x="' + (i * 10 + .5) + '" y="' + (66 - h / mx * 60) + '" width="9" height="' + h / mx * 60 + '" fill="' + C[cls(lo + (hi - lo) * (i + .5) / 30)] + '" stroke="#8893a6" stroke-width=".4"/>'; }).join('') + br.slice(1, n).map(function (b) { var x = (b - lo) / (hi - lo) * 300; return '<line x1="' + x + '" x2="' + x + '" y1="2" y2="68" stroke="#e0265e" stroke-width="1.5" stroke-dasharray="3 2"/>'; }).join('') + '<text x="0" y="80" font-size="10" fill="#5a647a">' + lo.toFixed(2) + '</text><text x="300" y="80" font-size="10" text-anchor="end" fill="#5a647a">' + hi.toFixed(2) + '</text></svg>';
-      out.innerHTML = legend(C.map(function (c, i) { return [c, (n === 3 ? '<b>' + (3 - i) + '등급</b> ' : '') + br[i].toFixed(3) + ' – ' + br[i + 1].toFixed(3) + ' <b>(' + cnt[i] + '곳)</b>']; }).reverse()) + (key === 2 && n === 3 ? '<p class="small" style="margin:.3em 0 0">⚠️ 적응능력은 값이 클수록 <b>대응을 잘한다</b>는 뜻이에요. 다른 지표와 방향이 반대예요.</p>' : ''); v.draw(); pick();
+      out.innerHTML = legend(C.map(function (c, i) { return [c, (n === 3 ? '<b>' + (3 - i) + '등급</b> ' : '') + br[i].toFixed(3) + ' – ' + br[i + 1].toFixed(3) + ' <b>(' + cnt[i] + '곳)</b>']; }).reverse()) + (key === 2 && n === 3 ? '<p class="small" style="margin:.3em 0 0">⚠️ 적응능력은 값이 클수록 <b>대응을 잘한다</b>는 뜻이에요. 다른 지표와 방향이 반대예요.</p>' : ''); if (on3) { sync(); g3.mix = 0; run(700, function (e) { g3.mix = e; }, null, true); } v.draw(); pick();
     }
-    v.need(['sgg'], function () { D = GEO.sgg.f.map(function (f) { return { n: f.n, s: f.s, v: f.v, p: path(f.r) }; }); v.setWorld(0, 0, GEO.sgg.w, GEO.sgg.h); calc(); });
-    return frame(w.title || '🗾 같은 값, 다른 지도 — 단계 구분 실험실', v, [
+    v.need(['sgg'], function () { D = GEO.sgg.f.map(function (f) { return { n: f.n, s: f.s, v: f.v, r: f.r, p: path(f.r) }; }); v.setWorld(0, 0, GEO.sgg.w, GEO.sgg.h); calc(); });
+    return frame(w.title || '🗾 같은 값, 다른 지도 — 단계 구분 실험실', v, [view,
       chips(K.map(function (k, i) { return [String(i), k[0]]; }), String(key), function (k) { key = +k; calc(); }, '지표 고르기'),
       chips([['eq', '등간격'], ['qt', '등개수(분위수)'], ['jk', '자연분할(젱크스)']], m, function (k) { m = k; calc(); }, '나누는 방법 바꾸기'),
       chips([['3', '3단계'], ['4', '4단계'], ['5', '5단계']], String(n), function (k) { n = +k; calc(); }), hist], out);
@@ -559,25 +603,36 @@
      8. 버퍼와 조건 분석
      ========================================================= */
   W.buffer = function (w) {
-    var c5 = { road: [true, 50], school: [!!w.full, 1000], rest: [!!w.full, 500], area: [!!w.full, 100] }, dis = true, D, P, out = result();
+    var c5 = { road: [true, 50], school: [!!w.full, 1000], rest: [!!w.full, 500], area: [!!w.full, 100] }, dis = true, D, P, S3 = null, out = result();
+    var CK = { road: function (b) { return b[2] <= c5.road[1]; }, school: function (b) { return b[3] <= c5.school[1]; }, rest: function (b) { return b[4] <= c5.rest[1]; }, area: function (b) { return b[5] >= c5.area[1]; } };
     function ok(b) { return (!c5.road[0] || b[2] <= c5.road[1]) && (!c5.school[0] || b[3] <= c5.school[1]) && (!c5.rest[0] || b[4] <= c5.rest[1]) && (!c5.area[0] || b[5] >= c5.area[1]); }
     var v = new View({
-      ratio: w.ratio || '1.2', maxZoom: 25, label: '스웰렌담 건물과 버퍼', paint: function (c) {
-        if (c5.school[0]) { v.fill(P.sch, 'rgba(240,190,40,.28)'); v.line(P.sch, '#fbeec2', c5.school[1] * 2, null, true); v.fill(P.sch, '#fbeec2'); }
-        if (c5.rest[0]) { c.fillStyle = 'rgba(225,120,190,.30)'; c.beginPath(); D.rest.forEach(function (r) { var q = v.px(r[0], r[1]), R = c5.rest[1] * v.s; c.moveTo(q[0] + R, q[1]); c.arc(q[0], q[1], R, 0, 7); }); c.fill(); }
-        if (c5.road[0]) { if (dis) v.line(P.roads, 'rgba(110,130,225,.42)', c5.road[1] * 2, null, true); else P.rl.forEach(function (p) { v.line(p, 'rgba(110,130,225,.22)', c5.road[1] * 2, null, true); }); }
-        v.line(P.roads, '#7a7440', 1); var n = 0, r = clamp(v.z * .28, 1, 5);
-        D.b.forEach(function (b) { var y = ok(b); if (y) n++; var q = v.px(b[0], b[1]); if (q[0] < -5 || q[1] < -5 || q[0] > v.w + 5 || q[1] > v.h + 5) return; c.fillStyle = y ? '#d3203f' : '#a4abb8'; c.fillRect(q[0] - r, q[1] - r, r * 2, r * 2); });
-        v.fill(P.sch, '#0f9d58'); v.bar(1);
-        out.innerHTML = '조건을 모두 만족하는 건물 <b style="font-size:1.35em;color:#d3203f">' + num(n) + '</b> / ' + num(D.b.length) + '개';
+      ratio: w.ratio || '1.2', maxZoom: 25, label: '스웰렌담 건물과 버퍼', drag: function (dx, dy, e) { return S3 ? S3.drag(dx, dy, e) : false; }, paint: function (c) {
+        if (S3 && S3.T.t) S3.paint(c); else { if (c5.school[0]) B.school(c); if (c5.rest[0]) B.rest(c); if (c5.road[0]) B.road(c); v.line(P.roads, '#7a7440', 1); B.house(c, ok); v.fill(P.sch, '#0f9d58'); v.bar(1); }
+        out.innerHTML = '조건을 모두 만족하는 건물 <b style="font-size:1.35em;color:#d3203f">' + num(D.b.filter(ok).length) + '</b> / ' + num(D.b.length) + '개' + (!S3 ? '' : '<br><span class="small">' + (S3.T.on ? '막대는 집 두 채를 꿴 거예요. 켜 둔 필름을 <b>모두 ✓로 통과</b>해야 빨간 집으로 남아요.' : '빨간 점이 남은 집이에요. <b>[층층이 보기]</b>를 누르면 조건마다 한 장씩 벌어져요.') + '</span>');
       }
     });
+    var B = {
+      school: function () { v.fill(P.sch, 'rgba(240,190,40,.28)'); v.line(P.sch, '#fbeec2', c5.school[1] * 2, null, true); v.fill(P.sch, '#fbeec2'); },
+      rest: function (c) { c.fillStyle = 'rgba(225,120,190,.30)'; c.beginPath(); D.rest.forEach(function (r) { var q = v.px(r[0], r[1]), R = c5.rest[1] * v.s; c.moveTo(q[0] + R, q[1]); c.arc(q[0], q[1], R, 0, 7); }); c.fill(); },
+      road: function () { if (dis) v.line(P.roads, 'rgba(110,130,225,.42)', c5.road[1] * 2, null, true); else P.rl.forEach(function (p) { v.line(p, 'rgba(110,130,225,.22)', c5.road[1] * 2, null, true); }); },
+      house: function (c, f, only) { var r = clamp(v.z * .28, 1, 5); D.b.forEach(function (b) { var y = f(b); if (only && !y) return; var q = v.px(b[0], b[1]); if (q[0] < -5 || q[1] < -5 || q[0] > v.w + 5 || q[1] > v.h + 5) return; c.fillStyle = y ? '#d3203f' : '#a4abb8'; c.fillRect(q[0] - r, q[1] - r, r * 2, r * 2); }); }
+    };
+    function pins() { // 화면 가운데에서 가까운 집 두 채: 모두 통과한 집, 하나라도 걸린 집
+      var use = Object.keys(CK).filter(function (k) { return c5[k][0]; }), best = [null, null], dd = [1e18, 1e18]; if (!use.length) return [];
+      D.b.forEach(function (b) { var y = ok(b), i = y ? 0 : 1, m = use.filter(function (k) { return !CK[k](b); }).length; if (!y && use.length > 1 && m === use.length) return; var q = v.px(b[0], b[1]), d = Math.hypot(q[0] - v.w * (y ? .4 : .66), q[1] - v.h * .5); if (d < dd[i]) { dd[i] = d; best[i] = b; } });
+      return best.map(function (b, i) { if (!b) return null; var h = { house: !i }; use.forEach(function (k) { h[k] = CK[k](b); }); return { x: b[0], y: b[1], color: i ? '#5a647a' : '#d3203f', hit: h }; }).filter(Boolean);
+    }
+    if (w.full) S3 = new Stack(v, { items: {
+      road: { name: '도로 근처', color: '#5a6fd0', draw: function (c) { B.road(c); v.line(P.roads, '#7a7440', 1); } }, school: { name: '학교 근처', color: '#c9971a', draw: function (c) { B.school(c); v.fill(P.sch, '#0f9d58'); } },
+      rest: { name: '식당 근처', color: '#c4569c', draw: function (c) { B.rest(c); } }, area: { name: '넓은 건물', color: '#5a647a', draw: function (c) { var r = clamp(v.z * .28, 1, 5); c.fillStyle = '#5a647a'; D.b.forEach(function (b) { if (!CK.area(b)) return; var q = v.px(b[0], b[1]); c.fillRect(q[0] - r, q[1] - r, r * 2, r * 2); }); } }, house: { name: '남은 집', color: '#d3203f', draw: function (c) { B.house(c, ok, true); } }
+    }, order: function () { return ['road', 'school', 'rest', 'area', 'house']; }, on: function (k) { return k === 'house' || c5[k][0]; }, key: function () { return JSON.stringify(c5) + dis; }, pins: pins, tap: '조건을 필름처럼 벌리기' });
     function cond(k, label, min, max, step, unit, tap) {
       var s = slider('', min, max, step, c5[k][1], function (x) { return num(x) + ' ' + unit; }, function (x) { c5[k][1] = x; v.draw(); }); s.querySelector('input').setAttribute('aria-label', label); s.querySelector('label').remove(); s.classList.add('nolabel'); s.style.opacity = c5[k][0] ? 1 : .35;
       var b = el('div', 'cond'); b.appendChild(toggle(label, c5[k][0], function (o) { c5[k][0] = o; s.style.opacity = o ? 1 : .35; v.draw(); }, tap)); b.appendChild(s); return b;
     }
     v.need(['swl'], function () { D = GEO.swl; P = { roads: path(D.roads, true), rl: D.roads.map(function (r) { return path([r], true); }), sch: path(D.schoolRings) }; var X = D.b.map(function (b) { return b[0]; }).sort(function (a, b) { return a - b; }), Y = D.b.map(function (b) { return b[1]; }).sort(function (a, b) { return a - b; }), n = X.length; v.setWorld(X[Math.floor(n * .02)] - 700, Y[Math.floor(n * .01)] - 700, X[Math.floor(n * .96)] + 900, Y[Math.floor(n * .985)] + 700); });
-    return frame(w.title || '🏠 살기 좋은 집 찾기 — 조건 바꿔 보기', v, [cond('road', '주요 도로에서', 10, 300, 10, 'm 이내', '조건 켜고 끄기'), cond('school', '학교에서', 200, 3000, 100, 'm 이내'), cond('rest', '식당에서', 100, 2000, 100, 'm 이내'), cond('area', '건물 면적', 20, 500, 10, '㎡ 이상'), row(toggle('도로 버퍼 융해(dissolve)', true, function (o) { dis = o; v.draw(); }, '융해 끄고 확대해 보기'))], out);
+    return frame(w.title || '🏠 살기 좋은 집 찾기 — 조건 바꿔 보기', v, (S3 ? [S3.view, S3.gap] : []).concat([cond('road', '주요 도로에서', 10, 300, 10, 'm 이내', '조건 켜고 끄기'), cond('school', '학교에서', 200, 3000, 100, 'm 이내'), cond('rest', '식당에서', 100, 2000, 100, 'm 이내'), cond('area', '건물 면적', 20, 500, 10, '㎡ 이상'), row(toggle('도로 버퍼 융해(dissolve)', true, function (o) { dis = o; v.draw(); }, '융해 끄고 확대해 보기'))]), out);
   };
 
   /* =========================================================
@@ -782,6 +837,7 @@
      ========================================================= */
   W.idw = function () {
     var n = 100, p = 2, show = 'est', D, pts = [], G, seed = 7, img = document.createElement('canvas'), out = result();
+    var g3 = null, on3 = false, cv3 = null, raf = 0, raf2 = 0, H3 = null, skin = document.createElement('canvas'), EX = 1.5;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
     function sample() { pts = []; for (var i = 0; i < n; i++) { var x = Math.floor(rnd() * D.w), y = Math.floor(rnd() * D.h); pts.push([x + .5, y + .5, D.z[y * D.w + x] / 10]); } calc(); }
     function calc() {
@@ -790,16 +846,62 @@
         var d = pts.map(function (q) { var a = q[0] - x - 1, b = q[1] - y - 1; return [a * a + b * b, q[2]]; }); if (d.length > 12) d = d.sort(function (a, b) { return a[0] - b[0]; }).slice(0, 12);
         var s = 0, t = 0; d.forEach(function (q) { var k = 1 / Math.pow(Math.max(q[0], .05), p / 2); s += k; t += k * q[1]; }); var g = t / s;
         for (var a = 0; a < step; a++) for (var b = 0; b < step; b++) if (y + a < H && x + b < W_) { var i = (y + a) * W_ + x + b; G[i] = g; e += Math.pow(g - D.z[i] / 10, 2); m++; }
-      } render(Math.sqrt(e / m));
+      } render(Math.sqrt(e / m)); if (on3) { posts(); melt(400); }
     }
     var last; function render(r) {
-      if (r != null) last = r; var c = img.getContext('2d'), I = c.createImageData(D.w, D.h); for (var i = 0; i < G.length; i++) { var h = (show === 'est' ? G[i] : D.z[i] / 10), t = clamp((h - 30) / 616, 0, 1) * 255; I.data[i * 4] = I.data[i * 4 + 1] = I.data[i * 4 + 2] = t; I.data[i * 4 + 3] = 255; } c.putImageData(I, 0, 0); v.draw();
+      if (r != null) last = r; var c = img.getContext('2d'), I = c.createImageData(D.w, D.h); for (var i = 0; i < G.length; i++) { var h = (show === 'est' ? G[i] : D.z[i] / 10), t = clamp((h - 30) / 616, 0, 1) * 255; I.data[i * 4] = I.data[i * 4 + 1] = I.data[i * 4 + 2] = t; I.data[i * 4 + 3] = 255; } c.putImageData(I, 0, 0); if (r == null && on3) melt(900); v.draw();
       var z = pts.map(function (q) { return q[2]; }).sort(function (a, b) { return a - b; }), mean = z.reduce(function (a, b) { return a + b; }, 0) / z.length, L = z.length; out.innerHTML = '추정 오차(RMSE) <b>' + num(last, 1) + ' m</b><br><span class="small">표본 ' + L + '개 · 평균 ' + num(mean, 1) + ' · 중앙값 ' + num(L % 2 ? z[(L - 1) / 2] : (z[L / 2] + z[L / 2 - 1]) / 2, 1) + ' · 최소 ' + num(z[0], 1) + ' · 최대 ' + num(z[L - 1], 1) + ' m</span>';
     }
-    var v = new View({ ratio: '1.45', zoom: false, fixed: true, label: '고도 보간 지도', paint: function (c) { v.W(); c.imageSmoothingEnabled = false; c.drawImage(img, 0, 0); v.S(); if (n <= 300) pts.forEach(function (q) { v.dot(q[0], q[1], n > 100 ? 1.8 : 3, '#ff5a36', '#fff'); }); } });
-    v.need(['dem'], function () { D = GEO.dem; img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); sample(); });
+    var v = new View({ ratio: '1.45', zoom: false, fixed: true, label: '고도 보간 지도', drag: function (dx, dy, e) { if (!on3) return false; g3.yaw -= dx * .008; if (e.pointerType !== 'touch') g3.pitch = clamp(g3.pitch + dy * .006, .2, 1.45); v.draw(); return true; },
+      paint: function (c) { if (on3) return paint3(c); v.W(); c.imageSmoothingEnabled = false; c.drawImage(img, 0, 0); v.S(); if (n <= 300) pts.forEach(function (q) { v.dot(q[0], q[1], n > 100 ? 1.8 : 3, '#ff5a36', '#fff'); }); } });
+    /* ----- 3D: 표본 기둥을 세우고 그 위에 추정한 곡면을 천막처럼 씌움 ----- */
+    function goal() { // 지금 보여 줄 표면(0.1 m). 추정값은 2×2셀 묶음 사이를 이어 매끈하게
+      if (show === 'real') return Float32Array.from(D.z);
+      var o = new Float32Array(D.w * D.h), at = function (x, y) { return G[Math.min(y * 2, D.h - 1) * D.w + Math.min(x * 2, D.w - 1)]; }, X = Math.ceil(D.w / 2) - 1, Y = Math.ceil(D.h / 2) - 1;
+      for (var y = 0; y < D.h; y++) for (var x = 0; x < D.w; x++) {
+        var u = clamp((x - .5) / 2, 0, X), w = clamp((y - .5) / 2, 0, Y), i = Math.floor(u), j = Math.floor(w), f = u - i, g = w - j, i1 = Math.min(i + 1, X), j1 = Math.min(j + 1, Y);
+        o[y * D.w + x] = 10 * ((at(i, j) * (1 - f) + at(i1, j) * f) * (1 - g) + (at(i, j1) * (1 - f) + at(i1, j1) * f) * g);
+      } return o;
+    }
+    var RAMP = [[0, 86, 142, 84], [.25, 158, 186, 104], [.5, 226, 205, 134], [.75, 184, 140, 98], [1, 250, 248, 244]];
+    function dress() { // 높이에 따라 초록 → 노랑 → 갈색 → 흰색
+      var c = skin.getContext('2d'), I = c.createImageData(D.w, D.h);
+      for (var i = 0; i < H3.length; i++) { var t = clamp((H3[i] / 10 - 30) / 616, 0, 1), k = Math.min(3, Math.floor(t * 4)), f = t * 4 - k; for (var j = 0; j < 3; j++) I.data[i * 4 + j] = RAMP[k][j + 1] * (1 - f) + RAMP[k + 1][j + 1] * f; I.data[i * 4 + 3] = 255; }
+      c.putImageData(I, 0, 0); g3.texture(skin);
+    }
+    function posts() { g3.posts(pts, n > 300 ? 4 : n > 100 ? 6 : 9, n > 300 ? .22 : n > 100 ? .35 : .55); }
+    function calm() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+    function run(ms, f, end, slot) { // 0 → 1로 부드럽게
+      var t0 = null; if (calm()) ms = 1; function set(id) { if (slot) raf2 = id; else raf = id; }
+      cancelAnimationFrame(slot ? raf2 : raf); set(requestAnimationFrame(function step(t) { if (!g3) return; if (t0 === null) t0 = t; var k = clamp((t - t0) / ms, 0, 1); f(k * k * (3 - 2 * k)); v.draw(); if (k < 1) set(requestAnimationFrame(step)); else if (end) end(); }));
+    }
+    function melt(ms) { var a = H3, b = goal(); run(ms, function (e) { H3 = new Float32Array(b.length); for (var i = 0; i < b.length; i++) H3[i] = a[i] + (b[i] - a[i]) * e; g3.heights(H3); dress(); }, null, true); }
+    function to(q, ms, end) { var a = {}, k; for (k in q) a[k] = g3[k]; run(ms, function (e) { for (var k in q) g3[k] = a[k] + (q[k] - a[k]) * e; }, end); }
+    function tent(on) { cov.off = !on; cov.set(on); to({ cover: on ? 1 : 0, pale: on ? 0 : 1, grow: 1, ex: EX }, 1300); }
+    function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); cov.hidden = !on3; }
+    function set3(on) {
+      if (on === on3) return;
+      if (on && !g3) {
+        cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
+        try { g3 = window.GIS3D && GIS3D(cv3, D); } catch (x) { g3 = null; if (window.console) console.error(x); }
+        if (!g3) { cv3.remove(); view.hidden = true; return; }
+        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+      }
+      if (on) {
+        cancelAnimationFrame(raf2); on3 = true; show3(); cov.off = false; cov.set(true); H3 = goal(); g3.heights(H3); dress(); posts(); g3.yaw = 0; g3.pitch = 1.5; g3.ex = EX; g3.shade = .6; g3.cover = g3.pale = g3.grow = 0;
+        to({ yaw: .4, pitch: .56, pale: 1 }, 900, function () { to({ grow: 1 }, 900, function () { to({}, 500, function () { tent(true); }); }); });
+      } else to({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, cover: 0, pale: 0, grow: 0 }, 800, function () { cancelAnimationFrame(raf2); on3 = false; show3(); v.draw(); });
+    }
+    function paint3(c) {
+      g3.dots = n > 300 ? 1 - g3.cover : 1; g3.draw(v.w, v.h, v.d); var k = '높이 ' + EX + '배 과장'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '700 11px Pretendard, "Malgun Gothic", sans-serif'; c.fillStyle = 'rgba(255,255,255,.88)'; c.fillRect(8, v.h - 28, c.measureText(k).width + 12, 20); c.fillStyle = '#1c2536'; c.fillText(k, 14, v.h - 17.5);
+    }
+    var view = chips([['3d', '🏔️ 3D'], ['2d', '🗺️ 위에서']], '2d', set3k, '3D로 기둥과 곡면 보기', '보기'); function set3k(k) { set3(k === '3d'); }
+    var cov = chips([[true, '⛺ 곡면 씌우기'], [false, '📍 기둥만 보기']], true, function (k) { tent(k); }); cov.hidden = true;
+    var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>'); turn.style.top = '8px';
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .56, grow: 1, cover: cov.off ? 0 : 1, pale: cov.off ? 1 : 0 }, 500); }; }); v.box.appendChild(turn);
+    v.need(['dem'], function () { D = GEO.dem; skin.width = D.w; skin.height = D.h; img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); sample(); });
     var b = el('button', 'chip-btn', '🎲 표본 다시 뽑기'); b.type = 'button'; b.onclick = function () { sample(); };
-    return frame('🎯 점 몇 개로 땅 모양 추정하기 (IDW)', v, [chips([['10', '10개'], ['30', '30개'], ['100', '100개'], ['300', '300개'], ['1000', '1,000개']], '100', function (k) { n = +k; sample(); }, '표본 수 늘리기', '표본'), slider('거리 지수 p', .5, 6, .5, p, function (x) { return x.toFixed(1); }, function (x) { p = x; calc(); }, '가까운 점의 힘 조절'), row(chips([['est', '추정한 지도'], ['real', '실제 DEM']], 'est', function (k) { show = k; render(); }, '실제와 비교하기'), b)], out);
+    return frame('🎯 점 몇 개로 땅 모양 추정하기 (IDW)', v, [row(view, cov), chips([['10', '10개'], ['30', '30개'], ['100', '100개'], ['300', '300개'], ['1000', '1,000개']], '100', function (k) { n = +k; sample(); }, '표본 수 늘리기', '표본'), slider('거리 지수 p', .5, 6, .5, p, function (x) { return x.toFixed(1); }, function (x) { p = x; calc(); }, '가까운 점의 힘 조절'), row(chips([['est', '추정한 지도'], ['real', '실제 DEM']], 'est', function (k) { show = k; render(); }, '실제와 비교하기'), b)], out);
   };
 
   /* =========================================================
@@ -819,17 +921,24 @@
      12. 함평군 · PNU · 수혜구역
      ========================================================= */
   W.ham = function (w) {
-    var on = { gun: 1, myeon: 1, ri: 0, farm: !!w.all, mine: !!w.all }, D, P, out = result('지도를 눌러 어느 면, 어느 리인지 확인해 보세요.');
+    var on = { gun: 1, myeon: 1, ri: 0, farm: !!w.all, mine: !!w.all }, D, P, S3, out = result('지도를 눌러 어느 면, 어느 리인지 확인해 보세요.');
     var v = new View({
-      ratio: '1 / 1.02', maxZoom: 14, label: '함평군 지도', click: function (q) { var g = function (k) { return P[k].filter(function (f) { return v.hit(f.p, q[0], q[1]); })[0]; }, m = g('myeon'); if (!m) return v.say(''); var r = g('ri'), i = P.mine.filter(function (f) { return v.hit(f.p, q[0], q[1]); })[0]; v.say('<b>함평군 ' + m.n + (r ? ' ' + r.n : '') + '</b><br>농업진흥지역 ' + (v.hit(P.farm, q[0], q[1]) ? '⭕ 안쪽' : '❌ 바깥') + (i ? '<br>광산: ' + (i.n || '광종 미기재') : '')); },
+      ratio: '1 / 1.02', maxZoom: 14, label: '함평군 지도', drag: function (dx, dy, e) { return S3.drag(dx, dy, e); }, click: function (q) { if (S3.T.t) return; var g = function (k) { return P[k].filter(function (f) { return v.hit(f.p, q[0], q[1]); })[0]; }, m = g('myeon'); if (!m) return v.say(''); var r = g('ri'), i = P.mine.filter(function (f) { return v.hit(f.p, q[0], q[1]); })[0]; v.say('<b>함평군 ' + m.n + (r ? ' ' + r.n : '') + '</b><br>농업진흥지역 ' + (v.hit(P.farm, q[0], q[1]) ? '⭕ 안쪽' : '❌ 바깥') + (i ? '<br>광산: ' + (i.n || '광종 미기재') : '')); },
       paint: function () {
-        if (on.farm) v.fill(P.farm, 'rgba(70,140,80,.6)'); if (on.mine) P.mine.forEach(function (f) { v.fill(f.p, 'rgba(240,150,30,.65)'); v.line(f.p, '#a85d00', 1.2); if (f.n) v.text(f.n, f.c[0], f.c[1], { size: 10.5, color: '#7a4200' }); });
-        if (on.ri) { P.ri.forEach(function (f) { v.line(f.p, '#7b8596', .8, [3, 3]); if (v.z > 2.4) v.text(f.n, f.c[0], f.c[1], { size: 10, color: '#6b7486', bold: false }); }); }
-        if (on.myeon) P.myeon.forEach(function (f) { v.line(f.p, '#333d4f', 1.2); }); if (on.gun) v.line(P.gun, '#111827', 2.6); if (on.myeon) P.myeon.forEach(function (f) { v.text(f.n, f.c[0], f.c[1], { size: 12, color: '#fff', bcolor: '#3a4456', bw: 6 }); }); v.bar(10);
+        if (S3.T.t) return S3.paint(v.ctx);
+        if (on.farm) L.farm(); if (on.mine) L.mine(); if (on.ri) L.ri(); if (on.myeon) L.myeon(); if (on.gun) L.gun(); if (on.myeon) L.names(); v.bar(10);
       }
     });
+    var L = {
+      farm: function () { v.fill(P.farm, 'rgba(70,140,80,.6)'); },
+      mine: function () { P.mine.forEach(function (f) { v.fill(f.p, 'rgba(240,150,30,.65)'); v.line(f.p, '#a85d00', 1.2); if (f.n) v.text(f.n, f.c[0], f.c[1], { size: 10.5, color: '#7a4200' }); }); },
+      ri: function () { P.ri.forEach(function (f) { v.line(f.p, '#7b8596', .8, [3, 3]); if (v.z > 2.4) v.text(f.n, f.c[0], f.c[1], { size: 10, color: '#6b7486', bold: false }); }); },
+      myeon: function () { P.myeon.forEach(function (f) { v.line(f.p, '#333d4f', 1.2); }); }, gun: function () { v.line(P.gun, '#111827', 2.6); },
+      names: function () { P.myeon.forEach(function (f) { v.text(f.n, f.c[0], f.c[1], { size: 12, color: '#fff', bcolor: '#3a4456', bw: 6 }); }); }
+    };
+    S3 = new Stack(v, { items: { gun: { name: '군 경계', color: '#111827', draw: L.gun }, myeon: { name: '면 경계', color: '#4b5870', draw: function () { L.myeon(); L.names(); } }, ri: { name: '리 경계', color: '#8a94a6', draw: L.ri }, mine: { name: '광산', color: '#c97a12', draw: L.mine }, farm: { name: '농업진흥지역', color: '#3f8a4c', draw: L.farm } }, order: function () { return ['gun', 'myeon', 'ri', 'mine', 'farm']; }, on: function (k) { return on[k]; }, tap: '층층이 벌려 보기', shown: function (o) { v.say(''); out.innerHTML = o ? '위에서 아래로 내려다보며 어떤 층끼리 겹치는지 견주어 보세요. 단추를 끄면 그 층은 점선 테두리만 남아요.' : '지도를 눌러 어느 면, 어느 리인지 확인해 보세요.'; } });
     v.need(['ham'], function () { D = GEO.ham; var f = function (x) { return { n: x.n, c: x.c, p: path(x.r) }; }; P = { gun: path(D.gun), myeon: D.myeon.map(f), ri: D.ri.map(f), mine: D.mine.map(f), farm: path(D.farm) }; v.setWorld(-60, -60, D.w + 60, D.h + 60); });
-    return frame('🗺️ 함평군 레이어 쌓기', v, [row(toggle('군 경계', 1, function (o) { on.gun = o; v.draw(); }), toggle('면 경계 (9)', 1, function (o) { on.myeon = o; v.draw(); }), toggle('리 경계 (104)', 0, function (o) { on.ri = o; v.draw(); }, '리 경계 켜기')), row(toggle('농업진흥지역', on.farm, function (o) { on.farm = o; v.draw(); }, '농업진흥지역 켜기'), toggle('광산', on.mine, function (o) { on.mine = o; v.draw(); })), el('p', 'small muted', '⭐ 크게 확대하면 리 이름이 나타나요. (축척 기반 라벨)')], out);
+    return frame('🗺️ 함평군 레이어 쌓기', v, [S3.view, S3.gap, row(toggle('군 경계', 1, function (o) { on.gun = o; v.draw(); }), toggle('면 경계 (9)', 1, function (o) { on.myeon = o; v.draw(); }), toggle('리 경계 (104)', 0, function (o) { on.ri = o; v.draw(); }, '리 경계 켜기')), row(toggle('농업진흥지역', on.farm, function (o) { on.farm = o; v.draw(); }, '농업진흥지역 켜기'), toggle('광산', on.mine, function (o) { on.mine = o; v.draw(); })), el('p', 'small muted', '⭐ 크게 확대하면 리 이름이 나타나요. (축척 기반 라벨)')], out);
   };
   W.pnu = function () {
     var P = [['시도', 2, '#fbd0b0'], ['시군구', 3, '#c9dcf7'], ['읍면동', 3, '#cdebcf'], ['리', 2, '#d9d0f5'], ['대장', 1, '#dfe3ea'], ['본번', 4, '#e4f0a8'], ['부번', 4, '#ecc9a0']], NM = { '46': '전라남도', '860': '함평군', '360': '나산면' };

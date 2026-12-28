@@ -315,13 +315,16 @@
       sec.dataset.grow = step;
       return step;
     }
+
+    // 넘침: 스크롤 막대가 생기면 폭이 줄어 딱 맞아 보일 수 있으므로 막대가 있는지도 봄
+    function spill(b) { return b.scrollHeight > b.clientHeight + 1 || b.offsetWidth > b.clientWidth; }
     function fitSlide(sec, floor) {
       var body = sec.querySelector('.slide-body'); if (!body || !sec.offsetWidth) return;   // 숨은 슬라이드는 넘길 때(go) 맞춤
       sec.style.removeProperty('--fit');
       if (getComputedStyle(sec).aspectRatio === 'auto') return;
       var step = growStep(sec, body), min = Math.round((floor || 0.82) * 50);   // 2%씩 줄이기
       if (step > 50) sec.style.setProperty('--fit', (step / 50).toFixed(2));
-      while (step > min && body.scrollHeight > body.clientHeight + 1) { step--; sec.style.setProperty('--fit', (step / 50).toFixed(2)); }
+      while (step > min && spill(body)) { step--; sec.style.setProperty('--fit', (step / 50).toFixed(2)); }
     }
     function fitAll() { qsa('.slide', deck).forEach(function (s) { fitSlide(s, 0.78); }); }
     fitAll();
@@ -333,7 +336,7 @@
       var ro = new ResizeObserver(function (en) {
         en.forEach(function (x) {
           var sec = x.target.closest('.slide'), body = sec && sec.querySelector('.slide-body'); if (!body) return;
-          clearTimeout(sec._ft); sec._ft = setTimeout(function () { if (sec.offsetWidth && body.scrollHeight > body.clientHeight + 1) { delete sec.dataset.grow; fitSlide(sec, 0.78); } }, 60);
+          clearTimeout(sec._ft); sec._ft = setTimeout(function () { if (sec.offsetWidth && spill(body)) { delete sec.dataset.grow; fitSlide(sec, 0.78); } }, 60);
         });
       });
       qsa('.slide-body > *', deck).forEach(function (x) { ro.observe(x); });

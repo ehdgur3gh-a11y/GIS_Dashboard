@@ -18,7 +18,7 @@ PC, 태블릿, 휴대폰에서 바로 열리는 강의자료입니다. 설치나
 | `assets/data/course.js` | 과목 정보, 일정, 자료실 목록 |
 | `assets/data/part1.js` ~ `part4.js` | 1–3 / 4–6 / 7–10 / 11–14회차 본문 |
 | `assets/data/geo-*.js` | 웹 지도용으로 줄인 자료 |
-| `assets/app.js`, `assets/map.js`, `assets/map3d.js` | 화면 엔진, 지도 체험 도구, 3D 지구본(8회차)과 지형(12회차). 2회차 층층이 보기는 `map.js`에 있음 |
+| `assets/app.js`, `assets/map.js`, `assets/map3d.js` | 화면 엔진, 지도 체험 도구, 3D 지구본(8회차), 지형(10·12회차), 시군구 기둥(5·11회차). 층층이 보기(1·2·9·13회차)는 `map.js`의 `Stack` |
 | `assets/img/` | QGIS 화면 그림 |
 | `data/`, `data/forms/` | 학생이 내려받는 실습 자료, 보고서 양식 |
 
