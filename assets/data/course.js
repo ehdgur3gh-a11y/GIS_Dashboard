@@ -26,7 +26,7 @@ window.COURSE = {
   ],
   /* 실습 자료 — path를 지우면 받기 버튼 대신 ‘수업 시간에 배부’로 표시돼요 */
   files: {
-    swellendam: { name: '스웰렌담 기본 자료', desc: '2~7·9·10회차 · 도로, 건물, 토지이용, 하천, 보호구역', path: 'data/swellendam.zip', size: '1.2MB', src: 'QGIS Training Data 3.40 (GPLv2) · © OpenStreetMap contributors (ODbL)' },
+    swellendam: { name: '스웰렌담 기본 자료', desc: '1~10회차 · 도로, 건물, 토지이용, 하천, 보호구역', path: 'data/swellendam.zip', size: '1.2MB', src: 'QGIS Training Data 3.40 (GPLv2) · © OpenStreetMap contributors (ODbL)' },
     aerial: { name: '항공사진', desc: '7회차 · 학교 부지 디지타이징용 래스터', path: 'data/aerial.zip', size: '13.5MB', src: 'QGIS Training Data 3.40 (GPLv2) · 원자료 남아공 NGI' },
     world: { name: '세계지도', desc: '8회차 · 대륙, 바다, 남아프리카공화국', path: 'data/world.zip', size: '14.9MB', src: 'QGIS Training Data 3.40 (GPLv2)' },
     srtm: { name: '고도 자료 (SRTM)', desc: '10회차 · 공간 통계와 보간용 DEM', path: 'data/srtm.zip', size: '1.1MB', src: 'QGIS Training Data 3.40 (GPLv2) · 원자료 NASA/USGS SRTM' },

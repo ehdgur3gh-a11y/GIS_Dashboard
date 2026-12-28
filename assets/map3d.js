@@ -224,7 +224,7 @@ window.GISPrism = function (cv, W, H, feats) {
   // a: x, y, 위(1)/아래(0), 밝기 · i: 지역 번호 · h: 이전 값, 새 값 · c: 색
   var pr = prog('attribute vec4 a;attribute float i;attribute vec2 h;attribute vec3 c;uniform vec3 C,R,U,F;uniform vec4 P;uniform float mx,pk;varying vec3 q;varying vec3 t;' +
     'void main(){float z=mix(h.x,h.y,mx)*a.z*P.z;vec3 d=vec3(a.x,-a.y,z)-C;float k=dot(d,F);gl_Position=vec4(dot(d,R)/(P.x*P.y),dot(d,U)/P.x,(k*1.0202-.202)-P.w*k,k);q=pk>.5?vec3((i+1.)/255.,0.,0.):c*a.w;t=vec3(a.x,a.y*' + (W / H).toFixed(6) + ',a.w>.9?i+1.:0.);}',
-    '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec3 q;varying vec3 t;uniform sampler2D T;' + // 윗면은 지역 번호가 같은 칸만 칠함
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;precision highp sampler2D;\n#else\nprecision mediump float;precision mediump sampler2D;\n#endif\nvarying vec3 q;varying vec3 t;uniform sampler2D T;' + // 윗면은 지역 번호가 같은 칸만 칠함
     'void main(){if(t.z>.5&&abs(texture2D(T,t.xy).r*255.-t.z)>.5)discard;gl_FragColor=vec4(q,1.);}');
   var V = [], N = feats.length, L = [], own = [], map = GISIdMap(feats, W, H, Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE) >> 1)), S = 1 / W; // 좌표를 지도 너비 = 1로 줄여서 계산
   feats.forEach(function (rings, f) {
@@ -243,8 +243,8 @@ window.GISPrism = function (cv, W, H, feats) {
   me.centers = map.centers; map = null;
   /* 값(0~1)과 색([r, g, b] 0~255) 바꾸기. mix를 0 → 1로 움직이면 이전 값에서 새 값으로 변함 */
   me.set = function (vals, cols) {
-    old = old || vals; for (var k = 0, i = 0; k < own.length; k++, i += 5) { var f = own[k], c = cols[f]; Q[i] = old[f]; Q[i + 1] = vals[f]; Q[i + 2] = c[0] / 255; Q[i + 3] = c[1] / 255; Q[i + 4] = c[2] / 255; }
-    old = vals.slice(); gl.bindBuffer(gl.ARRAY_BUFFER, db); gl.bufferData(gl.ARRAY_BUFFER, Q, gl.DYNAMIC_DRAW);
+    var moved = !old || vals.some(function (x, f) { return x !== old[f]; }); for (var k = 0, i = 0; k < own.length; k++, i += 5) { var f = own[k], c = cols[f]; if (moved) { Q[i] = old ? Q[i] + (Q[i + 1] - Q[i]) * me.mix : vals[f]; Q[i + 1] = vals[f]; } Q[i + 2] = c[0] / 255; Q[i + 3] = c[1] / 255; Q[i + 4] = c[2] / 255; }
+    old = vals.slice(); gl.bindBuffer(gl.ARRAY_BUFFER, db); gl.bufferData(gl.ARRAY_BUFFER, Q, gl.DYNAMIC_DRAW); return moved; // 값이 바뀌었는지(색만 바뀌면 움직이지 않음)
   };
   var K = null; function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   function pass(pick) {

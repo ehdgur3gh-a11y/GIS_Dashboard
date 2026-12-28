@@ -145,8 +145,8 @@
   function chips(list, cur, fn, tap, title) {
     var r = el('div', 'btn-row chips'); if (tap) r.setAttribute('data-tap', tap);
     if (title) r.appendChild(el('span', 'chips-t', title));
-    list.forEach(function (x) { var b = el('button', 'chip-btn' + (x[0] === cur ? ' on' : ''), x[1]); b.type = 'button'; b.dataset.k = x[0]; b.addEventListener('click', function () { r.set(x[0]); fn(x[0]); }); r.appendChild(b); });
-    r.set = function (k) { qsa('.chip-btn', r).forEach(function (b) { b.classList.toggle('on', b.dataset.k === String(k)); }); };
+    list.forEach(function (x) { var b = el('button', 'chip-btn' + (x[0] === cur ? ' on' : ''), x[1]); b.type = 'button'; b.dataset.k = x[0]; b.setAttribute('aria-pressed', x[0] === cur); b.addEventListener('click', function () { r.set(x[0]); fn(x[0]); }); r.appendChild(b); });
+    r.set = function (k) { qsa('.chip-btn', r).forEach(function (b) { var o = b.dataset.k === String(k); b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); };
     return r;
   }
   function toggle(label, on, fn, tap) {
@@ -243,7 +243,7 @@
     var out = result();
     v.need(['map'], function () { var g = GEO.map.protected[0]; R = g.r[0]; P = path(g.r); A = ringArea(R) * 25; var xs = R.filter(function (_, i) { return i % 2 === 0; }), ys = R.filter(function (_, i) { return i % 2; }); v.setWorld(Math.min.apply(null, xs) - 90, Math.min.apply(null, ys) - 60, Math.max.apply(null, xs) + 90, Math.max.apply(null, ys) + 60); });
     return frame('🟩 같은 공원, 두 가지 표현', v, [
-      chips([['vec', '벡터'], ['ras', '래스터'], ['both', '겹쳐 보기'], ['sep', '🗂️ 두 장으로 벌리기']], mode, function (k) { mode = k; if (k !== 'sep' && k !== 'both' && S3.T.on) { cancelAnimationFrame(S3.T.raf); S3.T.t = 0; v.tilt = false; } S3.show(k === 'sep'); S3.gap.hidden = true; v.draw(); }, '표현 방식 고르기'),
+      chips([['vec', '벡터'], ['ras', '래스터'], ['both', '겹쳐 보기'], ['sep', '🗂️ 두 장으로 벌리기']], mode, function (k) { mode = k; if (k !== 'sep' && k !== 'both' && S3.T.t) { cancelAnimationFrame(S3.T.raf); S3.T.t = 0; v.tilt = false; } S3.show(k === 'sep'); S3.gap.hidden = true; v.draw(); }, '표현 방식 고르기'),
       slider('셀 크기', 100, 1500, 100, cell, function (x) { return num(x) + ' m'; }, function (x) { cell = x; v.draw(); }, '셀 크기 바꾸기')], out);
   };
 
@@ -385,20 +385,20 @@
     b.push(hi); return b;
   }
   W.choro = function (w) {
-    var K = [['기후노출', 'YlGn'], ['민감도', 'YlOrRd'], ['적응능력', 'Purples'], ['취약성', 'Blues'], ['영향', 'Oranges']], key = w.key || 0, m = w.method || 'eq', n = w.n || 5, D, br, vals, cur = -1, g3 = null, on3 = false, cv3 = null, raf = 0, raf2 = 0;
+    var K = [['기후노출', 'YlGn'], ['민감도', 'YlOrRd'], ['적응능력', 'Purples'], ['취약성', 'Blues'], ['영향', 'Oranges']], key = w.key || 0, m = w.method || 'eq', n = w.n || 5, D, br, vals, cur = -1, g3 = null, on3 = false, want = false, cv3 = null, raf = 0, raf2 = 0; // want: 마지막에 누른 보기(닫히는 0.8초 동안 on3와 다름)
     var out = result(), hist = el('div', 'chart-box');
     function cls(x) { var i = 0; while (i < n - 1 && x > br[i + 1] + 1e-12) i++; return i; }
     var v = new View({
-      ratio: w.ratio || '1 / 1.02', maxZoom: 14, label: '전국 시군구 단계구분도', click: function (q, e) { if (on3) { var r = v.cv.getBoundingClientRect(); cur = g3.pick((e.clientX - r.left) * v.w / r.width, (e.clientY - r.top) * v.h / r.height); sync(); return pick(); } cur = -1; for (var i = 0; i < D.length; i++) if (v.hit(D[i].p, q[0], q[1])) cur = i; v.draw(); pick(); },
+      ratio: w.ratio || '1 / 1.02', maxZoom: 14, label: '전국 시군구 단계구분도', click: function (q, e) { if (on3) { var r = v.cv.getBoundingClientRect(); cur = g3.pick((e.clientX - r.left) * v.w / r.width, (e.clientY - r.top) * v.h / r.height); sync(); v.draw(); return pick(); } cur = -1; for (var i = 0; i < D.length; i++) if (v.hit(D[i].p, q[0], q[1])) cur = i; v.draw(); pick(); },
       drag: function (dx, dy, e) { if (!on3) return false; g3.yaw -= dx * .008; if (e.pointerType !== 'touch') g3.pitch = clamp(g3.pitch + dy * .006, .3, 1.5); v.draw(); return true; },
-      zoomer: function (f) { if (!on3) return false; var z = f ? clamp(g3.zoom * f, 1, 6) : 1, c = z > 1.01 && cur >= 0 ? g3.centers[cur] : [GEO.sgg.w / 2, GEO.sgg.h / 2]; to(f ? { zoom: z, x: c[0], y: c[1] } : { zoom: 1, x: c[0], y: c[1], yaw: .3, pitch: .86 }, 350); return true; },
+      zoomer: function (f) { if (!on3) return false; if (!want) return true; var z = f ? clamp(g3.zoom * f, 1, 4) : 1, up = g3.rise < 1, c = z > 1.01 && cur >= 0 ? g3.centers[cur] : [GEO.sgg.w / 2, GEO.sgg.h / 2]; to(f && !up ? { zoom: z, x: c[0], y: c[1] } : { zoom: z, x: c[0], y: c[1], yaw: .3, pitch: .86, rise: 1 }, up ? 700 : 350); return true; },
       paint: function (c) {
         if (on3) { g3.draw(v.w, v.h, v.d); var k = '기둥 높이 = ' + K[key][0] + ' 값'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '700 11px Pretendard, "Malgun Gothic", sans-serif'; c.fillStyle = 'rgba(255,255,255,.88)'; c.fillRect(8, v.h - 28, c.measureText(k).width + 12, 20); c.fillStyle = '#1c2536'; c.fillText(k, 14, v.h - 17.5); return; }
         var C = ramp(K[key][1], n); D.forEach(function (f) { v.fill(f.p, C[cls(f.v[key])]); v.line(f.p, 'rgba(70,80,95,.55)', .5); }); if (cur >= 0) v.line(D[cur].p, '#e0265e', 2.4); v.bar(100); }
     });
     /* ----- 3D: 시군구를 값만큼 세운 기둥 ----- */
     function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
-    function sync() { if (!g3) return; var C = ramp(K[key][1], n).map(rgb); g3.set(D.map(function (f) { return f.v[key]; }), D.map(function (f, i) { return i === cur ? [240, 60, 120] : C[cls(f.v[key])]; })); v.draw(); }
+    function sync() { if (!g3) return; var C = ramp(K[key][1], n).map(rgb); return g3.set(D.map(function (f) { return f.v[key]; }), D.map(function (f, i) { return i === cur ? [240, 60, 120] : C[cls(f.v[key])]; })); }
     function run(ms, f, end, slot) {
       var t0 = null; if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1; function put(id) { if (slot) raf2 = id; else raf = id; }
       cancelAnimationFrame(slot ? raf2 : raf); put(requestAnimationFrame(function step(t) { if (!g3) return; if (t0 === null) t0 = t; var k = clamp((t - t0) / ms, 0, 1); f(k * k * (3 - 2 * k)); v.draw(); if (k < 1) put(requestAnimationFrame(step)); else if (end) end(); }));
@@ -406,25 +406,26 @@
     function to(q, ms, end) { var g = { x: g3.at[0], y: g3.at[1] }, a = {}, k; for (k in q) a[k] = k in g ? g[k] : g3[k]; run(ms, function (e) { for (var k in q) { var z = a[k] + (q[k] - a[k]) * e; if (k === 'x') g3.at[0] = z; else if (k === 'y') g3.at[1] = z; else g3[k] = z; } }, end); }
     function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); }
     function set3(on) {
-      if (on === on3) return;
+      if (on === want) return; want = on;
       if (on && !g3) {
         cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
         try { g3 = window.GISPrism && GISPrism(cv3, GEO.sgg.w, GEO.sgg.h, D.map(function (f) { return f.r; })); } catch (x) { g3 = null; if (window.console) console.error(x); }
-        if (!g3) { cv3.remove(); view.hidden = true; return; }
-        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+        if (!g3) { want = false; cv3.remove(); view.hidden = true; return; }
+        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = want = false; g3 = null; cv3.remove(); show3(); v.draw(); });
       }
-      if (on) { v.home(); on3 = true; show3(); g3.mix = 1; sync(); g3.yaw = 0; g3.pitch = 1.5; g3.rise = 0; g3.zoom = 1; g3.at = [GEO.sgg.w / 2, GEO.sgg.h / 2]; to({ yaw: .3, pitch: .86 }, 800, function () { to({ rise: 1 }, 1100); }); }
+      if (on && on3) show3(), to({ yaw: .3, pitch: .86, rise: 1, zoom: 1 }, 800);
+      else if (on) { v.home(); on3 = true; show3(); g3.mix = 1; sync(); g3.yaw = 0; g3.pitch = 1.5; g3.rise = 0; g3.zoom = 1; g3.at = [GEO.sgg.w / 2, GEO.sgg.h / 2]; to({ yaw: .3, pitch: .86 }, 800, function () { to({ rise: 1 }, 1100); }); }
       else to({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, rise: 0, zoom: 1, x: GEO.sgg.w / 2, y: GEO.sgg.h / 2 }, 800, function () { on3 = false; show3(); v.draw(); });
     }
     var view = chips([['2d', '🗺️ 지도'], ['3d', '🏙️ 3D 기둥']], '2d', function (k) { set3(k === '3d'); }, '같은 색 안의 높이 차이 보기');
     var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>');
-    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .86, rise: 1 }, 450); }; }); v.box.appendChild(turn);
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (want) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .86, rise: 1 }, 450); }; }); v.box.appendChild(turn);
     function pick() { if (cur < 0) return v.say(''); var f = D[cur], g = cls(f.v[key]); v.say('<b>' + (f.s === f.n ? '' : f.s + ' ') + f.n + '</b><br>' + K[key][0] + ' ' + f.v[key].toFixed(3) + (n === 3 ? ' · ' + (3 - g) + '등급' : ' · ' + (g + 1) + '단계')); }
     function calc() {
       vals = D.map(function (f) { return f.v[key]; }); br = breaks(vals, n, m); var C = ramp(K[key][1], n), cnt = C.map(function () { return 0; }); vals.forEach(function (x) { cnt[cls(x)]++; });
       var lo = br[0], hi = br[n], H = []; for (var i = 0; i < 30; i++) H.push(0); vals.forEach(function (x) { H[Math.min(29, Math.floor((x - lo) / (hi - lo) * 30))]++; }); var mx = Math.max.apply(null, H);
       hist.innerHTML = '<svg viewBox="0 0 300 84" role="img" aria-label="값의 분포와 경곗값">' + H.map(function (h, i) { return '<rect x="' + (i * 10 + .5) + '" y="' + (66 - h / mx * 60) + '" width="9" height="' + h / mx * 60 + '" fill="' + C[cls(lo + (hi - lo) * (i + .5) / 30)] + '" stroke="#8893a6" stroke-width=".4"/>'; }).join('') + br.slice(1, n).map(function (b) { var x = (b - lo) / (hi - lo) * 300; return '<line x1="' + x + '" x2="' + x + '" y1="2" y2="68" stroke="#e0265e" stroke-width="1.5" stroke-dasharray="3 2"/>'; }).join('') + '<text x="0" y="80" font-size="10" fill="#5a647a">' + lo.toFixed(2) + '</text><text x="300" y="80" font-size="10" text-anchor="end" fill="#5a647a">' + hi.toFixed(2) + '</text></svg>';
-      out.innerHTML = legend(C.map(function (c, i) { return [c, (n === 3 ? '<b>' + (3 - i) + '등급</b> ' : '') + br[i].toFixed(3) + ' – ' + br[i + 1].toFixed(3) + ' <b>(' + cnt[i] + '곳)</b>']; }).reverse()) + (key === 2 && n === 3 ? '<p class="small" style="margin:.3em 0 0">⚠️ 적응능력은 값이 클수록 <b>대응을 잘한다</b>는 뜻이에요. 다른 지표와 방향이 반대예요.</p>' : ''); if (on3) { sync(); g3.mix = 0; run(700, function (e) { g3.mix = e; }, null, true); } v.draw(); pick();
+      out.innerHTML = legend(C.map(function (c, i) { return [c, (n === 3 ? '<b>' + (3 - i) + '등급</b> ' : '') + br[i].toFixed(3) + ' – ' + br[i + 1].toFixed(3) + ' <b>(' + cnt[i] + '곳)</b>']; }).reverse()) + (key === 2 && n === 3 ? '<p class="small" style="margin:.3em 0 0">⚠️ 적응능력은 값이 클수록 <b>대응을 잘한다</b>는 뜻이에요. 다른 지표와 방향이 반대예요.</p>' : ''); if (on3 && sync()) { g3.mix = 0; run(700, function (e) { g3.mix = e; }, null, true); } v.draw(); pick();
     }
     v.need(['sgg'], function () { D = GEO.sgg.f.map(function (f) { return { n: f.n, s: f.s, v: f.v, r: f.r, p: path(f.r) }; }); v.setWorld(0, 0, GEO.sgg.w, GEO.sgg.h); calc(); });
     return frame(w.title || '🗾 같은 값, 다른 지도 — 단계 구분 실험실', v, [view,
@@ -609,7 +610,7 @@
     var v = new View({
       ratio: w.ratio || '1.2', maxZoom: 25, label: '스웰렌담 건물과 버퍼', drag: function (dx, dy, e) { return S3 ? S3.drag(dx, dy, e) : false; }, paint: function (c) {
         if (S3 && S3.T.t) S3.paint(c); else { if (c5.school[0]) B.school(c); if (c5.rest[0]) B.rest(c); if (c5.road[0]) B.road(c); v.line(P.roads, '#7a7440', 1); B.house(c, ok); v.fill(P.sch, '#0f9d58'); v.bar(1); }
-        out.innerHTML = '조건을 모두 만족하는 건물 <b style="font-size:1.35em;color:#d3203f">' + num(D.b.filter(ok).length) + '</b> / ' + num(D.b.length) + '개' + (!S3 ? '' : '<br><span class="small">' + (S3.T.on ? '막대는 집 두 채를 꿴 거예요. 켜 둔 필름을 <b>모두 ✓로 통과</b>해야 빨간 집으로 남아요.' : '빨간 점이 남은 집이에요. <b>[층층이 보기]</b>를 누르면 조건마다 한 장씩 벌어져요.') + '</span>');
+        out.innerHTML = '조건을 모두 만족하는 건물 <b style="font-size:1.35em;color:#d3203f">' + num(D.b.filter(ok).length) + '</b> / ' + num(D.b.length) + '개' + (!S3 ? '' : '<br><span class="small">' + (S3.T.on ? !Object.keys(c5).some(function (k) { return c5[k][0]; }) ? '켜 둔 조건이 없어서 모든 건물이 남았어요.' : '막대는 집을 위에서 아래로 꿴 거예요. 켜 둔 필름을 <b>모두 ✓로 통과</b>해야 빨간 집으로 남아요.' : '빨간 점이 남은 집이에요. <b>[층층이 보기]</b>를 누르면 조건마다 한 장씩 벌어져요.') + '</span>');
       }
     });
     var B = {
@@ -651,7 +652,7 @@
   }
   W.terrain = function (w) {
     var mode = w.mode || 'hill', thr = 60, D, img = document.createElement('canvas'), skin = document.createElement('canvas'), ws = null, out = result(), pt = null, bnd = false;
-    var g3 = null, on3 = false, cv3 = null, raf = 0, drops = null;
+    var g3 = null, on3 = false, want = false, cv3 = null, raf = 0, drops = null;
     var v = new View({
       ratio: '1.45', maxZoom: 8, label: '백련저수지 주변 지형', click: function (q, e) {
         if (on3) { var r = v.cv.getBoundingClientRect(); q = g3.pick((e.clientX - r.left) * v.w / r.width, (e.clientY - r.top) * v.h / r.height); if (!q) return; }
@@ -704,15 +705,16 @@
       })();
     }
     function set3(on, still) {
-      if (on === on3) return; stopRain();
+      if (on === want) return; want = on; stopRain();
       if (on && !g3) {
         cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
         try { g3 = window.GIS3D && GIS3D(cv3, D); } catch (x) { g3 = null; if (window.console) console.error(x); }
-        if (!g3) { cv3.remove(); view.hidden = true; exg.hidden = true; rainB.hidden = true; return out.innerHTML = TX[mode]; }
-        cv3.addEventListener('webglcontextlost', function () { stopRain(); cancelAnimationFrame(raf); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+        if (!g3) { want = false; cv3.remove(); view.hidden = true; exg.hidden = true; rainB.hidden = true; return out.innerHTML = TX[mode]; }
+        cv3.addEventListener('webglcontextlost', function () { stopRain(); cancelAnimationFrame(raf); on3 = want = false; g3 = null; cv3.remove(); show3(); v.draw(); });
         dress();
       }
-      if (on) { v.home(); on3 = true; show3(); if (still) return v.draw(); g3.yaw = 0; g3.pitch = 1.5; g3.ex = .02; g3.zoom = 1; swing({ yaw: .4, pitch: .66, ex: ex }, 1500); }
+      if (on && on3) show3(), swing({ yaw: .4, pitch: .66, ex: ex, zoom: 1 }, 800);
+      else if (on) { v.home(); on3 = true; show3(); if (still) return v.draw(); g3.yaw = 0; g3.pitch = 1.5; g3.ex = .02; g3.zoom = 1; swing({ yaw: .4, pitch: .66, ex: ex }, 1500); }
       else swing({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, ex: .02, zoom: 1 }, 800, function () { on3 = false; show3(); v.draw(); });
     }
     function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); exg.hidden = !on3; }
@@ -720,7 +722,7 @@
     function stopRain() { if (drops) { cancelAnimationFrame(drops.raf); drops = null; rainB.innerHTML = RAIN; v.draw(); } }
     function rain() {
       if (drops) { stopRain(); out.innerHTML = TX[mode]; return; }
-      if (!on3) { set3(true); if (!on3) return; }
+      if (!want) { set3(true); if (!on3) return; }
       var N = 1500, P = [], cells = [], inN = 0, got = 0, use = mode === 'ws' && ws, t0 = null, me = drops = { buf: new Float32Array(N * 5), m: 0, raf: 0 }, i;
       if (use) ws.forEach(function (e, j) { if (e) cells.push(j); });
       for (i = 0; i < N; i++) { var c = use && i % 5 < 2 ? cells[Math.floor(Math.random() * cells.length)] : Math.floor(Math.random() * D.z.length), k = use && !ws[c] ? 0 : 1; inN += k; P.push({ i: c, t: -Math.random() * 2.4 - .7, k: k }); }
@@ -760,10 +762,10 @@
     var TX = { dem: '밝을수록 높은 곳이에요. 땅을 눌러 셀의 고도를 확인해 보세요.', hill: '음영을 넣으면 산과 골짜기가 눈에 보여요. 땅을 눌러 고도를 확인해 보세요.', flow: '진할수록 물이 많이 모이는 셀이에요. 골짜기를 따라 선이 이어져요.', stream: '모인 셀 수가 기준 이상인 곳만 하천으로 정했어요. 기준을 바꿔 보세요.', ws: '파란 하천 위의 한 점(출구점)을 눌러 보세요. 그 점으로 물이 모이는 땅이 칠해져요.' };
     var ex = 1.5, RAIN = '🌧️ 비 내리기', th = slider('하천 기준', 10, 500, 10, thr, function (x) { return x + '셀'; }, function (x) { thr = x; render(); }); th.hidden = true;
     var view = chips([['3d', '🏔️ 3D'], ['2d', '🗺️ 위에서']], '2d', function (k) { set3(k === '3d'); }, '3D 지형을 좌우로 끌어 돌려 보기', '보기');
-    var exg = slider('높이 과장', 1, 3, .5, ex, function (x) { return x + '배'; }, function (x) { ex = x; if (on3) { cancelAnimationFrame(raf); g3.ex = x; v.draw(); } }); exg.hidden = true;
+    var exg = slider('높이 과장', 1, 3, .5, ex, function (x) { return x + '배'; }, function (x) { ex = x; if (want) { cancelAnimationFrame(raf); g3.ex = x; v.draw(); } }); exg.hidden = true;
     var rainB = el('button', 'chip-btn', RAIN); rainB.type = 'button'; rainB.setAttribute('data-tap', '비를 내려 물길 보기'); rainB.addEventListener('click', rain);
     var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>');
-    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) swing({ yaw: g3.yaw + (j ? -.785 : .785) }, 450); }; }); v.box.appendChild(turn);
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (want) swing(g3.ex < ex ? { yaw: g3.yaw + (j ? -.785 : .785), pitch: .66, ex: ex } : { yaw: g3.yaw + (j ? -.785 : .785) }, 450); }; }); v.box.appendChild(turn);
     v.need(['dem'], function () {
       D = hydro(GEO.dem); D.lakeAt = [0, 1].map(function (k) { return D.water.reduce(function (s, p) { return s + p[k]; }, 0) / D.water.length; });
       img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); render(); out.innerHTML = TX[mode]; th.hidden = mode !== 'stream' && mode !== 'ws'; if (w.start3d) set3(true, true);
@@ -837,7 +839,7 @@
      ========================================================= */
   W.idw = function () {
     var n = 100, p = 2, show = 'est', D, pts = [], G, seed = 7, img = document.createElement('canvas'), out = result();
-    var g3 = null, on3 = false, cv3 = null, raf = 0, raf2 = 0, H3 = null, skin = document.createElement('canvas'), EX = 1.5;
+    var g3 = null, on3 = false, want = false, cv3 = null, raf = 0, raf2 = 0, H3 = null, skin = document.createElement('canvas'), EX = 1.5;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
     function sample() { pts = []; for (var i = 0; i < n; i++) { var x = Math.floor(rnd() * D.w), y = Math.floor(rnd() * D.h); pts.push([x + .5, y + .5, D.z[y * D.w + x] / 10]); } calc(); }
     function calc() {
@@ -877,17 +879,18 @@
     }
     function melt(ms) { var a = H3, b = goal(); run(ms, function (e) { H3 = new Float32Array(b.length); for (var i = 0; i < b.length; i++) H3[i] = a[i] + (b[i] - a[i]) * e; g3.heights(H3); dress(); }, null, true); }
     function to(q, ms, end) { var a = {}, k; for (k in q) a[k] = g3[k]; run(ms, function (e) { for (var k in q) g3[k] = a[k] + (q[k] - a[k]) * e; }, end); }
-    function tent(on) { cov.off = !on; cov.set(on); to({ cover: on ? 1 : 0, pale: on ? 0 : 1, grow: 1, ex: EX }, 1300); }
+    function tent(on) { if (!want) return; cov.off = !on; cov.set(on); var q = { cover: on ? 1 : 0, pale: on ? 0 : 1, grow: 1, ex: EX }; if (g3.grow < 1) { q.yaw = .4; q.pitch = .56; } to(q, 1300); }
     function show3() { v.box.classList.toggle('is3d', on3); view.set(on3 ? '3d' : '2d'); cov.hidden = !on3; }
     function set3(on) {
-      if (on === on3) return;
+      if (on === want) return; want = on;
       if (on && !g3) {
         cv3 = el('canvas', 'map-cv map-gl'); v.box.insertBefore(cv3, v.cv);
         try { g3 = window.GIS3D && GIS3D(cv3, D); } catch (x) { g3 = null; if (window.console) console.error(x); }
-        if (!g3) { cv3.remove(); view.hidden = true; return; }
-        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = false; g3 = null; cv3.remove(); show3(); v.draw(); });
+        if (!g3) { want = false; cv3.remove(); view.hidden = true; return; }
+        cv3.addEventListener('webglcontextlost', function () { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); on3 = want = false; g3 = null; cv3.remove(); show3(); v.draw(); });
       }
-      if (on) {
+      if (on && on3) { show3(); cov.off = false; cov.set(true); to({ yaw: .4, pitch: .56, cover: 1, pale: 0, grow: 1 }, 900); }
+      else if (on) {
         cancelAnimationFrame(raf2); on3 = true; show3(); cov.off = false; cov.set(true); H3 = goal(); g3.heights(H3); dress(); posts(); g3.yaw = 0; g3.pitch = 1.5; g3.ex = EX; g3.shade = .6; g3.cover = g3.pale = g3.grow = 0;
         to({ yaw: .4, pitch: .56, pale: 1 }, 900, function () { to({ grow: 1 }, 900, function () { to({}, 500, function () { tent(true); }); }); });
       } else to({ yaw: Math.round(g3.yaw / 6.28319) * 6.28319, pitch: 1.5, cover: 0, pale: 0, grow: 0 }, 800, function () { cancelAnimationFrame(raf2); on3 = false; show3(); v.draw(); });
@@ -898,7 +901,7 @@
     var view = chips([['3d', '🏔️ 3D'], ['2d', '🗺️ 위에서']], '2d', set3k, '3D로 기둥과 곡면 보기', '보기'); function set3k(k) { set3(k === '3d'); }
     var cov = chips([[true, '⛺ 곡면 씌우기'], [false, '📍 기둥만 보기']], true, function (k) { tent(k); }); cov.hidden = true;
     var turn = el('div', 'map-turn', '<button type="button" aria-label="왼쪽으로 돌리기">↺</button><button type="button" aria-label="오른쪽으로 돌리기">↻</button>'); turn.style.top = '8px';
-    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (on3) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .56, grow: 1, cover: cov.off ? 0 : 1, pale: cov.off ? 1 : 0 }, 500); }; }); v.box.appendChild(turn);
+    qsa('button', turn).forEach(function (b, j) { b.onclick = function () { if (want) to({ yaw: g3.yaw + (j ? -.785 : .785), pitch: .56, grow: 1, cover: cov.off ? 0 : 1, pale: cov.off ? 1 : 0 }, 500); }; }); v.box.appendChild(turn);
     v.need(['dem'], function () { D = GEO.dem; skin.width = D.w; skin.height = D.h; img.width = D.w; img.height = D.h; v.setWorld(0, 0, D.w, D.h); sample(); });
     var b = el('button', 'chip-btn', '🎲 표본 다시 뽑기'); b.type = 'button'; b.onclick = function () { sample(); };
     return frame('🎯 점 몇 개로 땅 모양 추정하기 (IDW)', v, [row(view, cov), chips([['10', '10개'], ['30', '30개'], ['100', '100개'], ['300', '300개'], ['1000', '1,000개']], '100', function (k) { n = +k; sample(); }, '표본 수 늘리기', '표본'), slider('거리 지수 p', .5, 6, .5, p, function (x) { return x.toFixed(1); }, function (x) { p = x; calc(); }, '가까운 점의 힘 조절'), row(chips([['est', '추정한 지도'], ['real', '실제 DEM']], 'est', function (k) { show = k; render(); }, '실제와 비교하기'), b)], out);
