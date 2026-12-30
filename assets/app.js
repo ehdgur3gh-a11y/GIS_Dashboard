@@ -272,7 +272,8 @@
     var top = el('header', 'topbar');
     top.innerHTML = '<a class="tb-btn" href="index.html" title="전체 회차">🏠<span class="t"> 전체 회차</span></a><div class="brand"><span class="pill-no">' + L.n + '회차' + (dateOf(L.n) ? ' · ' + dateOf(L.n) : '') + '</span><b>' + L.title + '</b></div>' +
       '<button type="button" class="tb-btn' + (guideOn ? ' on' : '') + '" data-act="guide" title="누르는 곳에 번호 표시 (단축키 G)">' + guideLabel(guideOn) + '</button>' +
-      '<button type="button" class="tb-btn primary" data-act="present" title="한 장씩 크게 보기 (단축키 P)">▶ 수업 모드</button>' +
+      '<button type="button" class="tb-btn" data-act="toc" title="슬라이드 목차 (단축키 M)" aria-haspopup="dialog">☰ 목차</button>' +
+      '<button type="button" class="tb-btn primary" data-act="present" title="한 장씩 크게 보기 (단축키 P)">▶ 수업<span class="t"> 모드</span></button>' +
       '<a class="tb-btn" title="이전 회차" ' + (prev ? 'href="lesson.html?n=' + prev.n + '"' : 'aria-disabled="true"') + '>‹<span class="t"> 이전 회차</span></a>' +
       '<a class="tb-btn" title="다음 회차" ' + (next ? 'href="lesson.html?n=' + next.n + '"' : 'aria-disabled="true"') + '><span class="t">다음 회차 </span>›</a>';
     root.appendChild(top);
@@ -286,13 +287,36 @@
 
     // 수업 모드 컨트롤
     var pctl = el('div', 'pctl');
-    pctl.innerHTML = '<button type="button" data-act="prev" aria-label="이전">◀</button><span class="cnt"></span><button type="button" data-act="next" aria-label="다음">▶</button>' +
+    pctl.innerHTML = '<button type="button" data-act="prev" aria-label="이전">◀</button><button type="button" class="cnt" data-act="toc" title="슬라이드 목차 (단축키 M)" aria-haspopup="dialog"></button><button type="button" data-act="next" aria-label="다음">▶</button>' +
       '<button type="button" data-act="guide" aria-label="클릭 안내">👆<span class="t"> 안내</span></button>' +
       (document.fullscreenEnabled ? '<button type="button" data-act="fs" aria-label="전체화면">⛶<span class="t"> 전체화면</span></button>' : '') +
       '<button type="button" data-act="exit" aria-label="나가기">✕<span class="t"> 나가기</span></button>';
     root.appendChild(pctl);
 
     var wraps = qsa('.slide-wrap', deck), cur = 0;
+
+    // 목차 창: 읽기 모드와 수업 모드에서 함께 씀. 인쇄 단추도 여기에 둠
+    var toc = el('dialog', 'toc'); toc.setAttribute('aria-label', '슬라이드 목차');
+    toc.innerHTML = '<div class="toc-h"><b>☰ ' + L.n + '회차 목차</b><button type="button" class="tb-btn" data-x>✕ 닫기</button></div><ol>' + slides.map(function (x, i) {
+      return '<li><button type="button" data-i="' + i + '"><span class="an">' + L.n + '-' + (i + 1) + '</span><span class="tt">' + (x.type === 'cover' ? '표지 · 학습 목표' : x.type === 'end' ? '오늘의 정리' : x.title) + '</span><span class="am">' + minText(x, L) + '</span></button></li>';
+    }).join('') + '</ol><div class="toc-f"><button type="button" class="btn ghost sm" data-print>🖨️ 이 회차 인쇄 / PDF 저장</button></div>';
+    root.appendChild(toc);
+    function openToc() {
+      if (toc.open || !toc.showModal) return;
+      var now = document.body.classList.contains('present') ? cur : inView();
+      qsa('[data-i]', toc).forEach(function (b, i) { b.classList.toggle('on', i === now); if (i === now) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+      toc.showModal(); var b = toc.querySelector('.on'); b.focus(); b.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+    toc.addEventListener('keydown', function (e) { e.stopPropagation(); });   // 창이 열려 있을 때는 슬라이드 단축키를 쓰지 않음
+    toc.addEventListener('click', function (e) {
+      if (e.target === toc || e.target.closest('[data-x]')) return toc.close();
+      if (e.target.closest('[data-print]')) { toc.close(); return printAll(); }
+      var b = e.target.closest('[data-i]'); if (!b) return;
+      toc.close(); var i = +b.dataset.i;
+      if (document.body.classList.contains('present')) go(i); else { cur = i; wraps[i].scrollIntoView({ block: 'start', behavior: 'instant' }); }
+    });
+    // 인쇄: 아직 안 그린 지도까지 모두 그린 뒤 인쇄 창을 엶
+    function printAll() { if (window.GISW_loadAll) window.GISW_loadAll(function () { window.print(); }); else window.print(); }
     // 16:9 화면에서 내용이 적으면 글자를 키우고(최대 24%), 넘치면 줄여(최대 22%) 한 화면에 맞추기.
     // 키운 크기는 카드를 모두 펼친 상태에서 재고, 퀴즈 해설이 나올 자리도 남겨 둠 → 누를 때마다 글자 크기가 바뀌지 않음
     function growStep(sec, body) {
@@ -393,12 +417,14 @@
     }
     pctl.querySelector('[data-act=guide]').classList.toggle('on', guideOn);
     top.querySelector('[data-act=guide]').addEventListener('click', toggleGuide);
+    top.querySelector('[data-act=toc]').addEventListener('click', openToc);
     top.querySelector('[data-act=present]').addEventListener('click', togglePresent);
     pctl.addEventListener('click', function (e) {
       var a = e.target.closest('[data-act]'); if (!a) return;
       var act = a.dataset.act;
       if (act === 'prev') go(cur - 1);
       else if (act === 'next') go(cur + 1);
+      else if (act === 'toc') openToc();
       else if (act === 'guide') toggleGuide();
       else if (act === 'exit') setPresent(false);
       else if (act === 'fs') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () { }); }
@@ -413,7 +439,10 @@
     document.addEventListener('keydown', function (e) {
       if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
       var pres = document.body.classList.contains('present');
-      if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ') toggleGuide();
+      if ((e.ctrlKey || e.metaKey) && /^[pPㅔ]$/.test(e.key)) { e.preventDefault(); return printAll(); }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ') openToc();
+      else if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ') toggleGuide();
       else if (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ') togglePresent();
       else if (!pres) return;
       else if (e.key === 'ArrowRight' || e.key === 'PageDown') { go(cur + 1); e.preventDefault(); }

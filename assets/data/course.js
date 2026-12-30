@@ -17,7 +17,7 @@ window.COURSE = {
     [11, '5/14', '금', 10], [12, '5/21', '금', 11], [13, '5/28', '금', 12], [14, '6/4', '금', 13], [15, '6/11', '금', 14]
   ],
   subtitle: 'QGIS로 지도를 만들고, 분석하고, 농촌 현장 문제를 풀어요. 개념은 이 페이지에서 지도를 눌러 보며 익히고, 실습은 QGIS에서 직접 해요.',
-  footer: '지도 자료: © OpenStreetMap contributors (ODbL), QGIS Training Data, 브이월드 · 법적 효력이 없는 교육용 자료예요<br>단축키: P 수업 모드, G 클릭 안내, ←/→ 넘기기, F 전체화면',
+  footer: '지도 자료: © OpenStreetMap contributors (ODbL), QGIS Training Data, 브이월드 · 법적 효력이 없는 교육용 자료예요<br>단축키: P 수업 모드, M 목차, G 클릭 안내, ←/→ 넘기기, F 전체화면',
   parts: [
     { id: 'Ⅰ', num: 1, name: '기본 지도 만들기', desc: 'GIS가 무엇인지 알고, 레이어를 쌓아 첫 지도를 만들어요' },
     { id: 'Ⅱ', num: 2, name: '속성과 표현', desc: '속성 테이블, 라벨, 범주화, 그리고 인쇄용 조판까지' },

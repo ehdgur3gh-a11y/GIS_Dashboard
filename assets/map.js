@@ -25,6 +25,27 @@
   }
 
   /* ---------- 지도 화면 ---------- */
+  var VIEWS = [];
+  // 모든 지도를 불러온 뒤 cb 실행 (길어도 8초)
+  window.GISW_loadAll = function (cb) {
+    var t0 = Date.now(); VIEWS.forEach(function (x) { x.go(); });
+    (function wait() { if (VIEWS.every(function (x) { return x.v.ready; }) || Date.now() - t0 > 8000) setTimeout(function () { Promise.race([photo(), new Promise(function (ok) { setTimeout(ok, 1500); })]).then(cb); }, 400); else setTimeout(wait, 100); })();
+  };
+  // 인쇄할 때 브라우저가 캔버스를 비우는 일이 있어, 지금 보이는 지도를 사진(img)으로 겹쳐 두었다가 인쇄가 끝나면 지움
+  function photo() {
+    return Promise.all(VIEWS.map(function (x) {
+      var b = x.v.box, old = b.querySelector('.map-photo'); if (old) old.remove(); if (!x.v.ready) return 0; if (x.v.w) { try { x.v.paint(); } catch (e) { } }   // 화면 밖이라 아직 안 그린 지도도 바로 그림
+      var cs = qsa('canvas', b).filter(function (k) { return k.offsetWidth && k.width; }); if (!cs.length) return 0;
+      try {
+        var t = document.createElement('canvas'); t.width = cs[0].width; t.height = cs[0].height;
+        cs.forEach(function (k) { t.getContext('2d').drawImage(k, 0, 0, t.width, t.height); });
+        var i = new Image(); i.className = 'map-photo'; i.alt = ''; i.src = t.toDataURL(); b.appendChild(i);
+        return i.decode ? i.decode().catch(function () { }) : 0;
+      } catch (e) { return 0; }
+    }));
+  }
+  window.addEventListener('beforeprint', function () { if (!document.querySelector('.map-photo')) photo(); });
+  window.addEventListener('afterprint', function () { qsa('.map-photo').forEach(function (x) { x.remove(); }); });
   function View(o) {
     var me = this;
     this.o = o; this.z = 1; this.world = [0, 0, 100, 100]; this.cx = 50; this.cy = 50; this.w = 0; this.h = 0;
@@ -59,9 +80,9 @@
     }, { passive: false });
     if (window.ResizeObserver) new ResizeObserver(function () { me.size(); }).observe(this.box);
     else window.addEventListener('resize', function () { me.size(); });
-    // 화면 가까이 왔을 때만 데이터를 불러옴
+    // 화면 가까이 왔을 때만 데이터를 불러옴 (인쇄할 때는 GISW_loadAll로 모두 불러옴)
     this.need = function (names, ready) {
-      var started = false;
+      var started = false; VIEWS.push({ v: me, go: go });
       function go() {
         if (started) return; started = true;
         var left = names.length;
@@ -93,6 +114,7 @@
     home: function () { if (this.o.zoomer && this.o.zoomer(0)) return; this.z = 1; this.zoomBy(1); },
     focus: function (x, y, z) { this.z = z; this.cx = x; this.cy = y; this.scale(); this.draw(); if (this.o.onzoom) this.o.onzoom(); },
     size: function () {
+      if (window.matchMedia && matchMedia('print').matches) return;   // 인쇄 중에 크기를 바꾸면 빈 그림이 찍힘
       var r = [this.box.clientWidth, this.box.clientHeight], d = Math.min(window.devicePixelRatio || 1, 2);
       if (!r[0] || !r[1]) return;
       if (this.w !== r[0] || this.h !== r[1] || this.cv.width !== Math.round(r[0] * d)) { this.w = r[0]; this.h = r[1]; this.d = d; this.cv.width = Math.round(r[0] * d); this.cv.height = Math.round(r[1] * d); }
@@ -786,11 +808,16 @@
     for (var go = true; go;) { go = false; fil.forEach(function (z, i) { nb(i, function (j) { var t = Math.max(raw[i], fil[j] + .06); if (t < fil[i] - 1e-9) { fil[i] = t; go = true; } }); }); }
     cur = raw.slice();
     function down(i) { var best = 0, to = -1; nb(i, function (j, L) { var s = (cur[i] - cur[j]) / L; if (s > best) { best = s; to = j; } }); return to; }
+    // 끝까지 돌려도 지형이 상자 밖으로 나가지 않도록 가장 높은 곳과 낮은 곳을 미리 구함 [위, 아래]
+    var EXT = [0, 0];
+    for (var g = -.6; g < .61; g += .1) raw.forEach(function (z, i) {
+      for (var c = 0; c < 4; c++) { var t = ((i % GW + c % 2 - GW / 2) * Math.sin(g) + (Math.floor(i / GW) + (c >> 1) - GH / 2) * Math.cos(g)) * .84; EXT[0] = Math.min(EXT[0], t - (Math.max(z, fil[i]) - 5) * .46); EXT[1] = Math.max(EXT[1], t - (1.4 - 5) * .46); }
+    });
     var v = new View({
-      ratio: window.innerWidth < 860 ? '1.55' : '2.05', zoom: false, fixed: true, label: '웅덩이가 있는 작은 지형',
-      drag: function (dx) { yaw = clamp(yaw - dx * .008, -.75, .75); v.draw(); return true; },
+      ratio: window.innerWidth < 860 ? '1.3' : '1.75', zoom: false, fixed: true, label: '웅덩이가 있는 작은 지형',
+      drag: function (dx) { yaw = clamp(yaw - dx * .008, -.6, .6); v.draw(); return true; },
       paint: function (c) {
-        var s = Math.min(v.w / 11.6, v.h / 10.9), sa = Math.sin(yaw), ca = Math.cos(yaw), P = .84, Q = .46, ox = v.w / 2, oy = v.h * .52;
+        var s = Math.min(v.w / 12.4, (v.h - 24) / (EXT[1] - EXT[0])), sa = Math.sin(yaw), ca = Math.cos(yaw), P = .84, Q = .46, ox = v.w / 2, oy = 5 - EXT[0] * s;
         function px(x, y, z) { var a = x - GW / 2, b = y - GH / 2; return [ox + (a * ca - b * sa) * s, oy + (a * sa + b * ca) * s * P - (z - 5) * s * Q]; }
         function quad(p, col) { c.beginPath(); p.forEach(function (q, k) { if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); }); c.closePath(); c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(40,50,60,.28)'; c.lineWidth = .8; c.stroke(); }
         function col(z, k) { var t = clamp((z - 2) / 7, 0, 1); return 'rgb(' + [96 + 120 * t, 150 + 40 * t, 96 + 40 * t].map(function (e) { return Math.round(e * k); }) + ')'; }
@@ -1017,8 +1044,16 @@
     }
     return b;
   };
+  // 체크한 항목은 이 기기(브라우저)에만 저장. 문장으로 기억하므로 항목 순서를 바꿔도 됨
   W.check = function (w) {
-    var b = el('div', 'w w-check'), n = w.items.length; b.innerHTML = '<div class="w-title">' + (w.title || '✅ 스스로 점검하기') + '</div><div data-tap="' + (w.tap || '끝난 항목 체크하기') + '">' + w.items.map(function (t) { return '<label><input type="checkbox"><span>' + t + '</span></label>'; }).join('') + '</div><div class="sort-score"><b>0</b> / ' + n + '</div>';
-    b.addEventListener('change', function () { var k = qsa('input:checked', b).length; b.querySelector('.sort-score b').textContent = k; b.classList.toggle('all', k === n); }); return b;
+    var KEY = 'gis-check-' + (new URLSearchParams(location.search).get('n') || '1'), plain = w.items.map(function (t) { return t.replace(/<[^>]+>/g, ''); }), saved = [];
+    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { }
+    if (!Array.isArray(saved)) saved = [];
+    var b = el('div', 'w w-check'), n = w.items.length; b.innerHTML = '<div class="w-title">' + (w.title || '✅ 스스로 점검하기') + '</div><div data-tap="' + (w.tap || '끝난 항목 체크하기') + '">' + w.items.map(function (t, i) { return '<label><input type="checkbox"' + (saved.indexOf(plain[i]) < 0 ? '' : ' checked') + '><span>' + t + '</span></label>'; }).join('') + '</div><div class="check-foot"><small>이 기기에만 저장돼요</small><button type="button" class="btn ghost sm">모두 지우기</button><div class="sort-score"><b>0</b> / ' + n + '</div></div>';
+    var all = qsa('input', b), clr = b.querySelector('.check-foot button');
+    function show() { var k = all.filter(function (x) { return x.checked; }).length; b.querySelector('.sort-score b').textContent = k; b.classList.toggle('all', k === n); clr.disabled = !k; }
+    function save() { show(); try { localStorage.setItem(KEY, JSON.stringify(plain.filter(function (_, i) { return all[i].checked; }))); } catch (e) { } }
+    b.addEventListener('change', save); clr.addEventListener('click', function () { all.forEach(function (x) { x.checked = false; }); save(); });
+    show(); return b;
   };
 })();
